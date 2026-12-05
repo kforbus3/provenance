@@ -5,6 +5,27 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.2.13 — 2026-12-05
+
+### OpenSCAP scans no longer fail on hosts whose login shell is dash
+
+**Every security scan of one host failed with `run oscap: Process exited with
+status 2`, though oscap itself had run.** The scan script counted results with
+`grep -c … || echo 0`. When a count is zero, `grep -c` prints `0` *and* exits 1, so
+the fallback printed a second `0`. The sum of the counts then failed. dash, the
+`/bin/sh` that Provenance's login account had on that host, treats a bad number as
+fatal and stopped the script before the report was sent. bash, the login shell
+elsewhere, skipped just that line, which is why those scans completed.
+
+The skipped line was the "other" count, so **every scan on every host has reported
+0 "other" rules.** Counts now work under any shell. "Other" covers rules the profile
+selected that did not pass or fail (not applicable, not checked, error and so on).
+Rules outside the profile (`notselected`, about 730 on Debian 13) are no longer
+counted.
+
+After this release, scan totals rise slightly on every host because not-applicable
+rules are now counted (on Debian 13's standard profile, 37 → 44).
+
 ## v2.2.12 — 2026-11-05
 
 ### Updates no longer offer a different flavour of an image as its next release
