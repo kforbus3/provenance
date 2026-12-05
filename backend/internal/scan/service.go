@@ -414,24 +414,34 @@ if [ $RC -ne 0 ] && [ $RC -ne 2 ]; then
 fi
 sudo rm -f "$R-out.log" 2>/dev/null
 sudo chmod 0644 "$R-results.xml" "$R-report.html" 2>/dev/null
-PASS=$(grep -c '<result>pass</result>' "$R-results.xml" 2>/dev/null || echo 0)
-FAIL=$(grep -c '<result>fail</result>' "$R-results.xml" 2>/dev/null || echo 0)
-ERR=$(grep -c '<result>error</result>' "$R-results.xml" 2>/dev/null || echo 0)
-OTH=$(grep -cE '<result>(notapplicable|notchecked|notselected|informational|unknown|fixed)</result>' "$R-results.xml" 2>/dev/null || echo 0)
-SCORE=$(grep -oE '<score[^>]*>[0-9.]+</score>' "$R-results.xml" | head -1 | grep -oE '[0-9.]+' | tail -1)
 echo "STATUS=ok"
 echo "DATASTREAM=$DS"
 echo "PROFILE=$PROFILE"
 echo "PROFILE_TITLE=$PT"
-echo "SCORE=$SCORE"
-echo "PASS=$PASS"
-echo "FAIL=$FAIL"
-echo "OTHER=$((ERR+OTH))"
-echo "` + reportDelimiter + `"
+` + scanSummaryScript + `echo "` + reportDelimiter + `"
 cat "$R-report.html"
 echo "` + resultsDelimiter + `"
 cat "$R-results.xml"
 sudo rm -f "$R-results.xml" "$R-report.html" 2>/dev/null`
+
+// scanSummaryScript counts the rule results in "$R-results.xml" and prints the
+// SCORE/PASS/FAIL/OTHER lines. It is a separate constant so a test can run it
+// under dash, bash and busybox exactly as it is embedded in scanScript.
+const scanSummaryScript = `# grep -c prints the count AND exits 1 when it is 0, so "grep -c ... || echo 0"
+# yields "0<newline>0"; $((...)) on that aborts dash (a common login /bin/sh) with
+# status 2. Take grep's output alone and default an empty one (no file) to 0.
+# notselected is NOT counted: those are datastream rules outside the profile
+# (~730 on Debian 13), which would swamp OTHER and the rule total.
+PASS=$(grep -c '<result>pass</result>' "$R-results.xml" 2>/dev/null); PASS=${PASS:-0}
+FAIL=$(grep -c '<result>fail</result>' "$R-results.xml" 2>/dev/null); FAIL=${FAIL:-0}
+ERR=$(grep -c '<result>error</result>' "$R-results.xml" 2>/dev/null); ERR=${ERR:-0}
+OTH=$(grep -cE '<result>(notapplicable|notchecked|informational|unknown|fixed)</result>' "$R-results.xml" 2>/dev/null); OTH=${OTH:-0}
+SCORE=$(grep -oE '<score[^>]*>[0-9.]+</score>' "$R-results.xml" 2>/dev/null | head -1 | grep -oE '[0-9.]+' | tail -1)
+echo "SCORE=$SCORE"
+echo "PASS=$PASS"
+echo "FAIL=$FAIL"
+echo "OTHER=$((ERR+OTH))"
+`
 
 // --- helpers ---
 
