@@ -606,8 +606,12 @@ services:
       NETSCAN_NUCLEI_RATE_MAX: ${NETSCAN_NUCLEI_RATE_MAX:-500}
       # Addresses scanned at once.
       NETSCAN_CONCURRENCY: ${NETSCAN_CONCURRENCY:-2}
-      # Per-address wall-clock cap, seconds.
-      NETSCAN_TIMEOUT: ${NETSCAN_TIMEOUT:-1800}
+      # Per-address wall-clock cap, seconds (default 6 h). A guard against a hung
+      # scan, not a budget: a device that rate-limits SYNs (OpenWrt's default
+      # synflood_protect allows 25/s) needs 45+ minutes for the full port sweep
+      # alone, and a timed-out sweep discards the whole address. Keep the backend's
+      # PROV_NETSCAN_TIMEOUT larger -- it also counts time queued here.
+      NETSCAN_TIMEOUT: ${NETSCAN_TIMEOUT:-21600}
     volumes:
       - netscan-templates:/home/scanner/nuclei-templates
     deploy:

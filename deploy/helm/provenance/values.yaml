@@ -206,7 +206,7 @@ netScanner:
   portRate: 1000       # packets/second for the TCP port sweep
   nucleiRate: 100      # requests/second nuclei sends to one address
   concurrency: 2       # addresses scanned at once
-  timeout: 1800        # per-address wall-clock cap, seconds
+  timeout: 21600       # per-address wall-clock cap, seconds (6 h; a guard against a hung scan, not a budget)
   persistence:
     enabled: true
     size: 1Gi

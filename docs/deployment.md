@@ -117,7 +117,7 @@ Key variables (full list in `.env.example`):
 | `PROV_GRYPE_SCANNER_URL` | Base URL of the `grype-scanner` sidecar for CVE scans (default `http://grype-scanner:8000`) |
 | `PROV_NETSCAN_URL` | Base URL of the `net-scanner` sidecar for network scans (default `http://net-scanner:8001`; the single-server layout sets `http://jumphost:8001`, the scanner sharing the jump host's network namespace) |
 | `PROV_NETSCAN_TOKEN` | Shared secret sent to the net-scanner (`X-Netscan-Token`); the sidecar's `NETSCAN_TOKEN` must match. Network scans are unavailable until set; nothing else depends on it. Upgrade bundles generate it. `openssl rand -hex 32` |
-| `PROV_NETSCAN_TIMEOUT` | Per-address network-scan request timeout (default `45m`) |
+| `PROV_NETSCAN_TIMEOUT` | Per-address network-scan request timeout (default `12h`). Keep it larger than the net-scanner's `NETSCAN_TIMEOUT` (seconds, default `21600` = 6 h), which caps one address end to end; this one also counts time queued at the sidecar |
 | `PROV_NETSCAN_INCLUDE_JUMPHOST` | Let network scans target the jump host (default `false`) |
 | `PROV_NETSCAN_HOST_RATE` | nuclei requests/second when network-scanning an **enrolled** host (default `300`). Range scans and hosts that are not enrolled — typically switches, routers and access points — use the scanner's own, lower `NETSCAN_NUCLEI_RATE` (default `100`). Capped by `NETSCAN_NUCLEI_RATE_MAX` (default `500`) |
 | `PROV_ACTIVITY_RETENTION` / `PROV_AUDIT_RETENTION` | Operational-history retention windows (`0` = keep forever) |

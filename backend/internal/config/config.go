@@ -400,9 +400,12 @@ type Config struct {
 	// feature reports itself unconfigured rather than failing anything else.
 	NetScanURL   string
 	NetScanToken string
-	// NetScanTimeout bounds one address's scan request. A full TCP sweep plus the
-	// nuclei passes takes a few minutes; the margin covers queueing behind other
-	// addresses at the sidecar during a fleet-wide scan.
+	// NetScanTimeout bounds one address's scan request (and a range's discovery).
+	// It is a guard against a hung sidecar, not a budget: it must stay LARGER than
+	// the sidecar's own per-address cap (NETSCAN_TIMEOUT, default 6 h), because this
+	// clock also runs while the request waits for a sidecar slot during a fleet-wide
+	// scan. Default 12 h. It was 45 minutes, which with a 30-minute sidecar cap
+	// failed every device that rate-limits SYNs (a full sweep at 25/s is ~45 min).
 	NetScanTimeout time.Duration
 	// NetScanIncludeJumpHost lets network scans target the jump host. Off by default:
 	// its sshd drops connections past MaxStartups, and a scan's SSH checks arriving
@@ -597,7 +600,7 @@ func Load() (*Config, error) {
 		GrypeScannerURL:        env("PROV_GRYPE_SCANNER_URL", "http://grype-scanner:8000"),
 		NetScanURL:             strings.TrimRight(env("PROV_NETSCAN_URL", "http://net-scanner:8001"), "/"),
 		NetScanToken:           env("PROV_NETSCAN_TOKEN", ""),
-		NetScanTimeout:         envDuration("PROV_NETSCAN_TIMEOUT", 45*time.Minute),
+		NetScanTimeout:         envDuration("PROV_NETSCAN_TIMEOUT", 12*time.Hour),
 		NetScanIncludeJumpHost: envBool("PROV_NETSCAN_INCLUDE_JUMPHOST", false),
 		NetScanHostRate:        envInt("PROV_NETSCAN_HOST_RATE", 300),
 		MSRCAPIURL:             env("PROV_MSRC_API_URL", "https://api.msrc.microsoft.com"),

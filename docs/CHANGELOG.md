@@ -5,6 +5,30 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Network scans no longer time out on devices that rate-limit SYNs
+
+**Range scans failed router and appliance addresses with `network scanner error
+(504): scan timed out` after exactly 30 minutes, and recorded nothing for them.**
+The net-scanner capped each address at 30 minutes end to end. OpenWrt's default
+firewall (`synflood_protect`) drops SYNs above 25 a second, so the full 65,535-port
+sweep of the router alone needs about 45 minutes, and a sweep that hits the cap
+returns no ports at all. The first scan of a home /24 lost its first two
+addresses this way.
+
+- The net-scanner's per-address cap (`NETSCAN_TIMEOUT`) now defaults to **6 hours**
+  (was 1800 s) in the sidecar, compose, Helm values and the k8s manifest. It also
+  bounds a range's discovery sweep, which took 22 minutes against the old cap.
+- The backend's request limit (`PROV_NETSCAN_TIMEOUT`) now defaults to **12 hours**
+  (was 45 min). It must stay larger than the sidecar's cap, because its clock also
+  runs while a request waits for a scanner slot.
+
+Both are guards against a hung scan, not budgets for a slow one. Deploy note: an
+existing `.env` that sets either value keeps it.
+
+---
+
 ## v2.2.13 — 2026-12-05
 
 ### OpenSCAP scans no longer fail on hosts whose login shell is dash

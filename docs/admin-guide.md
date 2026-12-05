@@ -1253,7 +1253,18 @@ questions through its `network_exposure` tool.
 high-signal checks — far fewer than a commercial scanner's plugin set, with
 weaker coverage of vendor appliances and Windows/SMB internals. Checks are
 unauthenticated by design (the package scan is the authenticated half). A full
-scan takes a few minutes per address and path.
+scan takes a few minutes per address and path on a server. A device that
+rate-limits SYNs takes far longer: OpenWrt's default `synflood_protect` allows
+25 a second, so the 65,535-port sweep alone runs about 45 minutes. A range scan
+shows no rows until its discovery sweep finishes (about 20 minutes for a /24),
+then scans two addresses at a time.
+
+**Timeouts are guards, not budgets.** The net-scanner caps one address at
+`NETSCAN_TIMEOUT` (seconds, default 6 h) and the backend caps the request at
+`PROV_NETSCAN_TIMEOUT` (default 12 h). Keep the backend's larger: its clock also
+runs while a request waits for a scanner slot. A port sweep that hits the cap
+returns nothing for that address (`network scanner error (504): scan timed out`),
+so raise the caps rather than let a slow device time out.
 
 | Action | Endpoint |
 |--------|----------|
