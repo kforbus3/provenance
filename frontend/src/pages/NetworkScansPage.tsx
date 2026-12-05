@@ -18,12 +18,12 @@ import { useAuthStore } from "../store/auth";
 import { listHosts } from "../api/hosts";
 import { listGroups } from "../api/admin";
 import {
-  clearFailedNetScans, createNetScanRange, deleteNetScanRange, exposedServices, getNetScan,
-  hostNetScans, latestNetScans, listNetScanRanges, listNetScans, listeningNotReachable,
+  clearFailedNetScans, createNetScanRange, deleteNetScanRange, exposureLabel, exposureMatches, getNetScan,
+  hostNetScans, listNetScanRanges, listNetScans, listeningNotReachable, netExposure,
   netScanStatus, netSevColor, netTemplatesImport, netTemplatesUpdate, pathLabel,
   scanNetScanRange, triggerNetScan, updateNetScanRange,
-  type ExposedService, type NetFinding, type NetScan, type NetScanRange, type RangeInput,
-  type SkippedHost,
+  type ExposureFilter, type ExposureHost, type ExposurePort, type NetFinding, type NetPath, type NetScan,
+  type NetScanRange, type RangeInput, type Sighting, type SkippedHost,
 } from "../api/netscan";
 
 // The version banner when there is one ("nginx/1.22.1"); fingerprintx's product
@@ -87,24 +87,30 @@ function SevCounts({ s }: { s: Pick<NetScan, "critical" | "high" | "medium" | "l
   );
 }
 
-// NetworkScansPage: what the fleet exposes on the network. Gated by Host.Scan;
-// ranges and templates by System.Configure.
+// NetworkScansPage: what the fleet exposes on the network, one entry per device.
+// Gated by Host.Scan; ranges and templates by System.Configure.
 export function NetworkScansPage() {
   const qc = useQueryClient();
   const canConfig = useAuthStore((s) => s.has("System.Configure"));
   const [scanOpen, setScanOpen] = useState(false);
-  const [detail, setDetail] = useState<string | null>(null);
+  const [deviceKey, setDeviceKey] = useState<string | null>(null);
+  const [scanDetail, setScanDetail] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<SkippedHost[]>([]);
 
-  const { data: rollup = [] } = useQuery({ queryKey: ["net-latest"], queryFn: latestNetScans });
   const { data: recent = [] } = useQuery({
     queryKey: ["net-recent"], queryFn: () => listNetScans(), refetchInterval: 5000,
   });
   const running = recent.filter((s) => s.status === "pending" || s.status === "running");
   const failed = recent.filter((s) => s.status === "failed").slice(0, 5);
+  // While anything is being scanned, results land one address at a time: keep the
+  // device list current without a manual refresh.
+  const { data: hosts = [], isLoading } = useQuery({
+    queryKey: ["net-exposure"], queryFn: netExposure, refetchInterval: running.length > 0 ? 15000 : false,
+  });
+  const device = deviceKey ? hosts.find((h) => h.key === deviceKey) : undefined;
 
   const refresh = () => {
-    for (const k of ["net-latest", "net-recent", "net-exposed", "net-ranges"]) {
+    for (const k of ["net-exposure", "net-recent", "net-ranges"]) {
       void qc.invalidateQueries({ queryKey: [k] });
     }
   };
@@ -119,10 +125,10 @@ export function NetworkScansPage() {
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h5">Network exposure</Typography>
           <Typography variant="body2" color="text.secondary">
-            What each host answers on from the network — every TCP port, on its overlay address (or its LAN
-            address when it has none) — what is serving there, and whether it is vulnerable or misconfigured.
-            The other half of the package scans on the Vulnerabilities page, which see what is installed but not
-            what is reachable.
+            What each host and device answers on from the network — every TCP port — what is serving there, and
+            whether it is vulnerable or misconfigured. Each device is listed once: a managed host's own scan and any
+            range scan of its addresses are merged. The other half of the package scans on the Vulnerabilities
+            page, which see what is installed but not what is reachable.
           </Typography>
         </Box>
         <Tooltip title="Refresh"><Button startIcon={<RefreshIcon />} onClick={refresh} sx={{ mr: 1 }}>Refresh</Button></Tooltip>
@@ -138,8 +144,9 @@ export function NetworkScansPage() {
       )}
       {running.length > 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {running.length} address{running.length > 1 ? "es" : ""} being scanned… a full TCP sweep and the
-          vulnerability checks take a few minutes per address.
+          {running.length} address{running.length > 1 ? "es" : ""} being scanned or queued… a full TCP sweep and the
+          vulnerability checks take a few minutes per address, and much longer on devices that rate-limit
+          connections (routers, switches, appliances).
         </Alert>
       )}
       {failed.length > 0 && (
@@ -151,14 +158,11 @@ export function NetworkScansPage() {
         </Alert>
       )}
 
-      <Headline scans={rollup} />
+      <Headline hosts={hosts} />
 
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>Latest scan per host</Typography>
-      <RollupTable scans={rollup} onOpen={setDetail} />
+      <ExposureTable hosts={hosts} loading={isLoading} onOpen={setDeviceKey} />
 
-      <ExposedTable onOpen={setDetail} />
-
-      <RangesCard canConfig={canConfig} onOpen={setDetail} />
+      <RangesCard canConfig={canConfig} onOpen={setScanDetail} />
 
       {scanOpen && (
         <ScanDialog
@@ -166,170 +170,150 @@ export function NetworkScansPage() {
           onStarted={(sk) => { setScanOpen(false); setSkipped(sk); refresh(); }}
         />
       )}
-      {detail && <NetScanDialog scanId={detail} onClose={() => setDetail(null)} />}
+      {device && <ExposureHostDialog host={device} onClose={() => setDeviceKey(null)} onOpenScan={setScanDetail} />}
+      {scanDetail && <NetScanDialog scanId={scanDetail} onClose={() => setScanDetail(null)} />}
     </Box>
   );
 }
 
 // Headline answers "is anything wrong?" before a row is read.
-function Headline({ scans }: { scans: NetScan[] }) {
-  if (scans.length === 0) return null;
-  const done = scans.filter((s) => s.status === "completed");
-  const dark = scans.filter((s) => s.status === "unreachable");
-  const serious = done.filter((s) => s.critical + s.high > 0);
-  const unexpected = done.reduce((n, s) => n + s.unexpected, 0);
-  const findings = done.reduce((n, s) => n + s.total, 0);
+function Headline({ hosts }: { hosts: ExposureHost[] }) {
+  if (hosts.length === 0) return null;
+  const done = hosts.filter((h) => h.status === "completed");
+  const dark = hosts.filter((h) => h.status === "unreachable");
+  const serious = done.filter((h) => h.critical + h.high > 0);
+  const unexpected = done.reduce((n, h) => n + h.unexpected, 0);
+  const findings = done.reduce((n, h) => n + h.total, 0);
   const sev = serious.length > 0 ? "error" : findings > 0 || unexpected > 0 ? "warning" : "success";
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   return (
     <Alert severity={sev} sx={{ mb: 2 }}>
       {serious.length > 0 ? (
-        <><strong>{serious.length} address{serious.length > 1 ? "es" : ""} with critical or high findings</strong>{" "}
-          ({serious.map((s) => `${s.hostname || s.target} ${pathLabel(s.path)}`).slice(0, 5).join(", ")}
-          {serious.length > 5 ? ", …" : ""}).</>
+        <><strong>{serious.length} {plural(serious.length, "device", "devices")} with critical or high findings</strong>{" "}
+          ({serious.map(exposureLabel).slice(0, 5).join(", ")}{serious.length > 5 ? ", …" : ""}).</>
       ) : findings > 0 ? (
-        <><strong>{findings} network finding{findings > 1 ? "s" : ""}</strong>, none critical or high.</>
+        <><strong>{findings} network {plural(findings, "finding", "findings")}</strong>, none critical or high.</>
       ) : (
-        <><strong>No network findings</strong> on {done.length} scanned address{done.length === 1 ? "" : "es"}.</>
+        <><strong>No network findings</strong> on {done.length} scanned {plural(done.length, "device", "devices")}.</>
       )}{" "}
-      {unexpected > 0 && <>{unexpected} reachable port{unexpected > 1 ? "s" : ""} the hosts do not account for. </>}
+      {unexpected > 0 && <>{unexpected} reachable {plural(unexpected, "port", "ports")} the hosts do not account for. </>}
       {dark.length > 0 && (
-        <>{dark.length} address{dark.length > 1 ? "es" : ""} did not answer and {dark.length > 1 ? "were" : "was"} not
+        <>{dark.length} {plural(dark.length, "device", "devices")} did not answer and {plural(dark.length, "was", "were")} not
           assessed.</>
       )}
     </Alert>
   );
 }
 
-function RollupTable({ scans, onOpen }: { scans: NetScan[]; onOpen: (id: string) => void }) {
+// PortChips: a device's open ports at a glance. Coloured by the worst finding on the
+// port; an unexpected port is outlined in warning.
+function PortChips({ ports, max = 8 }: { ports: ExposurePort[]; max?: number }) {
+  if (ports.length === 0) return <Typography variant="body2" color="text.secondary">none</Typography>;
+  const shown = ports.slice(0, max);
   return (
-    <Paper variant="outlined" sx={{ overflowX: "auto", mb: 3 }}>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell>Host / address</TableCell>
-            <TableCell>Path</TableCell>
-            <TableCell>Status</TableCell>
-            <TableCell align="right">Open ports</TableCell>
-            <TableCell>Findings</TableCell>
-            <TableCell align="right">
-              <Tooltip title="Ports that answered from the network but that the host's own listener list does not show — a port forward, a NAT rule (Docker with userland-proxy off), or something hiding.">
-                <span>Unexpected</span>
-              </Tooltip>
-            </TableCell>
-            <TableCell>Scanned</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {scans.map((s) => (
-            <TableRow key={s.id} hover sx={{ cursor: "pointer" }} onClick={() => onOpen(s.id)}>
-              <TableCell>
-                {s.hostname || s.target}
-                {s.hostname && <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{s.target}</Typography>}
-              </TableCell>
-              <TableCell><PathChip path={s.path} /></TableCell>
-              <TableCell><StatusChip scan={s} /></TableCell>
-              <TableCell align="right">{s.status === "completed" ? s.openPorts : "—"}</TableCell>
-              <TableCell>{s.status === "completed" ? <SevCounts s={s} /> : "—"}</TableCell>
-              <TableCell align="right">
-                {s.unexpected > 0 ? <Chip size="small" color="warning" label={s.unexpected} /> : "—"}
-              </TableCell>
-              <TableCell>{formatDateTime(s.finishedAt ?? s.createdAt)}</TableCell>
-            </TableRow>
-          ))}
-          {scans.length === 0 && (
-            <TableRow><TableCell colSpan={7}>
-              <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
-                No network scans yet. Make sure the scanner's templates are installed, then scan a host.
-              </Typography>
-            </TableCell></TableRow>
-          )}
-        </TableBody>
-      </Table>
-    </Paper>
+    <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+      {shown.map((p) => {
+        const what = [p.service, productLabel(p) !== "—" ? productLabel(p) : ""].filter(Boolean).join(" · ");
+        const tip = `${p.port}/${p.proto}${what ? ` — ${what}` : ""}${p.findings ? ` — ${p.findings} finding${p.findings > 1 ? "s" : ""}` : ""}${p.unexpected ? " — unexpected" : ""}`;
+        return (
+          <Tooltip key={`${p.proto}/${p.port}`} title={tip}>
+            <Chip
+              size="small"
+              variant={p.findings ? "filled" : "outlined"}
+              color={p.findings ? netSevColor(p.worstSeverity) : p.unexpected ? "warning" : "default"}
+              label={p.proto === "tcp" ? String(p.port) : `${p.port}/${p.proto}`}
+            />
+          </Tooltip>
+        );
+      })}
+      {ports.length > max && <Typography variant="caption" color="text.secondary">+{ports.length - max}</Typography>}
+    </Stack>
   );
 }
 
-type PathFilter = "all" | "lan" | "overlay" | "range";
-
-function ExposedTable({ onOpen }: { onOpen: (id: string) => void }) {
-  const { data: services = [], isLoading } = useQuery({ queryKey: ["net-exposed"], queryFn: exposedServices });
-  const [path, setPath] = useState<PathFilter>("all");
-  const [unexpectedOnly, setUnexpectedOnly] = useState(false);
-  const [findingsOnly, setFindingsOnly] = useState(false);
-  const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const shown = services.filter((s) =>
-    (path === "all" || s.path === path) &&
-    (!unexpectedOnly || s.unexpected) &&
-    (!findingsOnly || s.findings > 0) &&
-    (needle === "" || [s.hostname, s.target, s.service, s.product, s.process, String(s.port)]
-      .some((v) => (v ?? "").toLowerCase().includes(needle))),
+// SeenOnChips: which scans saw a port or finding -- a port reachable on the LAN but
+// not over the overlay shows as exactly that.
+function SeenOnChips({ seen }: { seen: Sighting[] }) {
+  const uniq = seen.filter((s, i) => seen.findIndex((o) => o.path === s.path && o.target === s.target) === i);
+  return (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+      {uniq.map((s) => (
+        <Tooltip key={`${s.path}-${s.target}`} title={`${s.target} · ${formatDateTime(s.scannedAt)}`}>
+          <Chip size="small" variant="outlined" color={s.path === "overlay" ? "secondary" : "default"} label={pathLabel(s.path)} />
+        </Tooltip>
+      ))}
+    </Stack>
   );
+}
+
+function ExposureTable({ hosts, loading, onOpen }: { hosts: ExposureHost[]; loading: boolean; onOpen: (key: string) => void }) {
+  const [f, setF] = useState<ExposureFilter>({ path: "all", unexpectedOnly: false, findingsOnly: false, q: "" });
+  const shown = hosts.filter((h) => exposureMatches(h, f));
   return (
     <>
-      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>Exposed services</Typography>
+      <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>Hosts and devices</Typography>
       <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" sx={{ mb: 1 }}>
-        <ToggleButtonGroup size="small" exclusive value={path} onChange={(_, v) => v && setPath(v as PathFilter)}>
-          {(["all", "lan", "overlay", "range"] as PathFilter[]).map((p) => (
-            <ToggleButton key={p} value={p} sx={{ textTransform: "none", py: 0.2 }}>{p === "all" ? "All paths" : pathLabel(p)}</ToggleButton>
+        <ToggleButtonGroup size="small" exclusive value={f.path} onChange={(_, v) => v && setF({ ...f, path: v as ExposureFilter["path"] })}>
+          {(["all", "overlay", "lan", "range"] as const).map((p) => (
+            <ToggleButton key={p} value={p} sx={{ textTransform: "none", py: 0.2 }}>{p === "all" ? "All sources" : pathLabel(p)}</ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <FormControlLabel control={<Switch size="small" checked={unexpectedOnly} onChange={(e) => setUnexpectedOnly(e.target.checked)} />} label="Unexpected only" />
-        <FormControlLabel control={<Switch size="small" checked={findingsOnly} onChange={(e) => setFindingsOnly(e.target.checked)} />} label="With findings" />
-        <TextField size="small" placeholder="Filter host, service, process, port" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 260 }} />
-        <Typography variant="caption" color="text.secondary">showing {shown.length} of {services.length}</Typography>
+        <FormControlLabel control={<Switch size="small" checked={f.unexpectedOnly} onChange={(e) => setF({ ...f, unexpectedOnly: e.target.checked })} />} label="Unexpected only" />
+        <FormControlLabel control={<Switch size="small" checked={f.findingsOnly} onChange={(e) => setF({ ...f, findingsOnly: e.target.checked })} />} label="With findings" />
+        <TextField size="small" placeholder="Filter host, address, port, service, process" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} sx={{ minWidth: 300 }} />
+        <Typography variant="caption" color="text.secondary">showing {shown.length} of {hosts.length}</Typography>
       </Stack>
-      <Paper variant="outlined" sx={{ overflowX: "auto", mb: 3, maxHeight: 520 }}>
+      <Paper variant="outlined" sx={{ overflowX: "auto", mb: 3, maxHeight: 640 }}>
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>Host / address</TableCell>
-              <TableCell>Path</TableCell>
-              <TableCell align="right">Port</TableCell>
-              <TableCell>Service</TableCell>
-              <TableCell>Product / version</TableCell>
-              <TableCell>Process</TableCell>
+              <TableCell>
+                <Tooltip title="The scans this entry merges: the host's own scan on its overlay or LAN address, and range scans of any of its addresses.">
+                  <span>Seen by</span>
+                </Tooltip>
+              </TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Open ports</TableCell>
               <TableCell>Findings</TableCell>
+              <TableCell align="right">
+                <Tooltip title="Ports that answered from the network but that the host's own listener list does not show — a port forward, a NAT rule (Docker with userland-proxy off), or something hiding.">
+                  <span>Unexpected</span>
+                </Tooltip>
+              </TableCell>
+              <TableCell>Last scanned</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7}><CircularProgress size={18} /></TableCell></TableRow>}
-            {shown.map((s: ExposedService) => (
-              <TableRow key={`${s.scanId}-${s.proto}-${s.port}`} hover sx={{ cursor: "pointer" }} onClick={() => onOpen(s.scanId)}>
-                <TableCell>{s.hostname || s.target}</TableCell>
+            {loading && <TableRow><TableCell colSpan={7}><CircularProgress size={18} /></TableCell></TableRow>}
+            {shown.map((h) => (
+              <TableRow key={h.key} hover sx={{ cursor: "pointer" }} onClick={() => onOpen(h.key)}>
                 <TableCell>
-                  <PathChip path={s.path} />
-                </TableCell>
-                <TableCell align="right"><code>{s.port}/{s.proto}</code></TableCell>
-                <TableCell>
-                  <Stack direction="row" spacing={0.5} alignItems="center">
-                    <span>{s.service || "—"}</span>
-                    {s.tls && <Chip size="small" variant="outlined" label="TLS" />}
-                  </Stack>
-                </TableCell>
-                <TableCell>
-                  <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
-                    {productLabel(s)}
+                  <Typography variant="body2" sx={{ fontWeight: h.hostname ? 500 : 400, fontFamily: h.hostname ? undefined : "monospace" }}>
+                    {exposureLabel(h)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {h.hostname ? h.addresses.join(", ") : [...h.addresses.slice(1), "not a managed host"].join(" · ")}
                   </Typography>
                 </TableCell>
                 <TableCell>
-                  {s.unexpected ? (
-                    <Tooltip title="Reachable, but no socket on the host is bound to this port. A port forward or NAT rule — or something not showing in ss.">
-                      <Chip size="small" color="warning" label="unexpected" />
-                    </Tooltip>
-                  ) : (s.process || "—")}
+                  <Stack direction="row" spacing={0.5}>{h.paths.map((p: NetPath) => <PathChip key={p} path={p} />)}</Stack>
                 </TableCell>
-                <TableCell>
-                  {s.findings > 0
-                    ? <Chip size="small" color={netSevColor(s.worstSeverity)} label={`${s.findings} · ${s.worstSeverity}`} />
-                    : "—"}
+                <TableCell><StatusChip scan={h} /></TableCell>
+                <TableCell>{h.status === "completed" ? <PortChips ports={h.ports} /> : "—"}</TableCell>
+                <TableCell>{h.status === "completed" ? <SevCounts s={h} /> : "—"}</TableCell>
+                <TableCell align="right">
+                  {h.unexpected > 0 ? <Chip size="small" color="warning" label={h.unexpected} /> : "—"}
                 </TableCell>
+                <TableCell>{formatDateTime(h.lastScanned)}</TableCell>
               </TableRow>
             ))}
-            {!isLoading && shown.length === 0 && (
+            {!loading && shown.length === 0 && (
               <TableRow><TableCell colSpan={7}>
                 <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
-                  {services.length === 0 ? "Nothing scanned yet." : "No services match the current filters."}
+                  {hosts.length === 0
+                    ? "No network scans yet. Make sure the scanner's templates are installed, then scan a host or a range."
+                    : "No devices match the current filters."}
                 </Typography>
               </TableCell></TableRow>
             )}
@@ -649,7 +633,9 @@ export function CorroborationChip({ value }: { value?: string }) {
   return null;
 }
 
-function FindingRow({ f }: { f: NetFinding }) {
+// FindingRow: one finding, expandable. seenOn adds a column naming the scans that
+// saw it (the merged device view); a single scan's dialog leaves it out.
+function FindingRow({ f, seenOn }: { f: NetFinding; seenOn?: Sighting[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -671,9 +657,10 @@ function FindingRow({ f }: { f: NetFinding }) {
           </Stack>
         </TableCell>
         <TableCell align="right">{f.cvssScore > 0 ? f.cvssScore.toFixed(1) : "—"}</TableCell>
+        {seenOn && <TableCell><SeenOnChips seen={seenOn} /></TableCell>}
       </TableRow>
       <TableRow>
-        <TableCell colSpan={6} sx={{ py: 0, borderBottom: open ? undefined : "none" }}>
+        <TableCell colSpan={seenOn ? 7 : 6} sx={{ py: 0, borderBottom: open ? undefined : "none" }}>
           <Collapse in={open} unmountOnExit>
             <Box sx={{ py: 1 }}>
               {f.matchedAt && <Typography variant="body2"><strong>Matched at:</strong> <code>{f.matchedAt}</code></Typography>}
@@ -695,6 +682,171 @@ function FindingRow({ f }: { f: NetFinding }) {
         </TableCell>
       </TableRow>
     </>
+  );
+}
+
+// ExposureHostDialog: everything known about one device's exposure, merged across
+// every scan that reached it -- each port and finding once, with the scans that saw
+// it -- and the scans themselves, each openable as its own record.
+function ExposureHostDialog({ host, onClose, onOpenScan }: {
+  host: ExposureHost; onClose: () => void; onOpenScan: (scanId: string) => void;
+}) {
+  const warnings = [...new Set(host.sources.flatMap((s) => s.warnings ?? []))];
+  const partial = host.status === "completed" && host.sources.some((s) => s.status !== "completed");
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="lg">
+      <DialogTitle>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <span>{exposureLabel(host)}</span>
+          {host.paths.map((p) => <PathChip key={p} path={p} />)}
+          <StatusChip scan={host} />
+          <Typography variant="body2" color="text.secondary"><code>{host.addresses.join(", ")}</code></Typography>
+        </Stack>
+      </DialogTitle>
+      <DialogContent>
+        <Typography variant="caption" color="text.secondary">
+          {host.hostId ? "Managed host" : "Not a managed host — found by a range scan"} · last scanned{" "}
+          {formatDateTime(host.lastScanned)} · {host.sources.length} scan{host.sources.length === 1 ? "" : "s"} merged
+        </Typography>
+        {host.status === "unreachable" && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            <strong>Not assessed.</strong> {host.reason} Nothing below means this device is clean.
+          </Alert>
+        )}
+        {partial && (
+          <Alert severity="info" sx={{ mt: 1 }}>
+            Not every scan reached this device — see Sources. Ports below are what the scans that did reach it saw.
+          </Alert>
+        )}
+        {warnings.map((w) => <Alert key={w} severity="info" sx={{ mt: 1 }}>{w}</Alert>)}
+
+        {host.status === "completed" && (
+          <>
+            <Typography variant="subtitle2" sx={{ mt: 2, mb: 0.5 }}>Findings ({host.findings.length})</Typography>
+            <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell padding="checkbox" /><TableCell>Severity</TableCell><TableCell>Finding</TableCell>
+                    <TableCell>Port</TableCell><TableCell>CVE</TableCell><TableCell align="right">CVSS</TableCell>
+                    <TableCell>Seen on</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {host.findings.map((f) => <FindingRow key={`${f.templateId}-${f.proto}-${f.port}`} f={f} seenOn={f.seenOn} />)}
+                  {host.findings.length === 0 && (
+                    <TableRow><TableCell colSpan={7}>
+                      <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+                        No vulnerabilities or misconfigurations found on the {host.openPorts} open port{host.openPorts === 1 ? "" : "s"}.
+                      </Typography>
+                    </TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </Paper>
+
+            <Typography variant="subtitle2" sx={{ mt: 2, mb: 0.5 }}>Open ports ({host.ports.length})</Typography>
+            <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Port</TableCell><TableCell>Service</TableCell><TableCell>Product / version</TableCell>
+                    <TableCell>Process</TableCell><TableCell>Detected</TableCell><TableCell>Findings</TableCell>
+                    <TableCell>Seen on</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {host.ports.map((p) => (
+                    <TableRow key={`${p.proto}-${p.port}`}>
+                      <TableCell><code>{p.port}/{p.proto}</code></TableCell>
+                      <TableCell>
+                        <Stack direction="row" spacing={0.5}>
+                          <span>{p.service || "—"}</span>
+                          {p.tls && <Chip size="small" variant="outlined" label="TLS" />}
+                        </Stack>
+                      </TableCell>
+                      <TableCell><Typography variant="body2" sx={{ fontFamily: "monospace" }}>{productLabel(p)}</Typography></TableCell>
+                      <TableCell>
+                        {p.unexpected
+                          ? <Tooltip title="Reachable, but no socket on the host is bound to this port. A port forward or NAT rule — or something not showing in ss."><Chip size="small" color="warning" label="unexpected" /></Tooltip>
+                          : p.process || (host.listenersKnown ? "—" : <Typography variant="caption" color="text.secondary">unknown</Typography>)}
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="caption">{(p.detections ?? []).map((d) => d.name).join(", ") || "—"}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        {p.findings > 0 ? <Chip size="small" color={netSevColor(p.worstSeverity)} label={`${p.findings} · ${p.worstSeverity}`} /> : "—"}
+                      </TableCell>
+                      <TableCell><SeenOnChips seen={p.seenOn} /></TableCell>
+                    </TableRow>
+                  ))}
+                  {host.ports.length === 0 && (
+                    <TableRow><TableCell colSpan={7}>
+                      <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>No TCP port answered.</Typography>
+                    </TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </Paper>
+          </>
+        )}
+
+        {host.listenersKnown && host.listeningNotReachable.length > 0 && (
+          <>
+            <Typography variant="subtitle2" sx={{ mt: 2, mb: 0.5 }}>
+              Listening but not reachable ({host.listeningNotReachable.length})
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Bound to a non-loopback address on the host, but no scan reached them — the firewall doing its job.
+              Listed so that absence from the port list is not read as "not listening".
+            </Typography>
+            <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+              {host.listeningNotReachable.map((l) => (
+                <Chip key={`${l.proto}/${l.port}`} size="small" variant="outlined"
+                  label={`${l.port}/${l.proto}${l.process ? ` ${l.process}` : ""}`} />
+              ))}
+            </Stack>
+          </>
+        )}
+
+        <Typography variant="subtitle2" sx={{ mt: 2, mb: 0.5 }}>Sources ({host.sources.length})</Typography>
+        <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Scan</TableCell><TableCell>Address</TableCell><TableCell>Status</TableCell>
+                <TableCell align="right">Open</TableCell><TableCell>Scanned</TableCell><TableCell align="right" />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {host.sources.map((src) => (
+                <TableRow key={src.scanId}>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5} alignItems="center">
+                      <PathChip path={src.path} />
+                      {src.rangeName && <Typography variant="caption" color="text.secondary">{src.rangeName}</Typography>}
+                    </Stack>
+                  </TableCell>
+                  <TableCell><code>{src.target}</code></TableCell>
+                  <TableCell><StatusChip scan={src} /></TableCell>
+                  <TableCell align="right">{src.status === "completed" ? src.openPorts : "—"}</TableCell>
+                  <TableCell>
+                    {formatDateTime(src.scannedAt)}
+                    {src.durationSec > 0 && (
+                      <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                        {src.durationSec >= 120 ? `${Math.round(src.durationSec / 60)} min` : `${Math.round(src.durationSec)}s`}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell align="right"><Button size="small" onClick={() => onOpenScan(src.scanId)}>Scan record</Button></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Paper>
+      </DialogContent>
+      <DialogActions><Button onClick={onClose}>Close</Button></DialogActions>
+    </Dialog>
   );
 }
 

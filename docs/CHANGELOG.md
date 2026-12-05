@@ -7,6 +7,27 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ## Unreleased
 
+### Network exposure lists each device once
+
+**The page listed the same device several times.** The gateway appeared as the
+managed host "router" and again as "10.0.2.1" from a range scan; a switch scanned
+both ways appeared twice with the same five ports; and a second table repeated every
+port of every scan as its own row. A range scan records only an IP, and range rows
+were matched to a host only by its configured address — which most hosts do not have.
+
+- **One entry per device.** `GET /net-scans/exposure` groups the latest scan from
+  every source (the host's own scan, and the latest range scan of each address) by
+  the device behind it, and merges ports and findings: each once, with the scans
+  that saw it. The two tables are replaced by one; clicking a row shows every port,
+  finding and source, and each source opens as its own scan record. The filter
+  matches on port, service, product and process.
+- **Addresses are matched by everything known about a host:** configured and overlay
+  address, the monitor's primary IP and every interface address, and the address of
+  its own latest LAN or overlay scan. An address two hosts claim (Docker's bridge
+  address) is matched to neither.
+- **New range scans attach to the matched host** when written, and a host's own page
+  (`GET /net-scans/hosts/{id}`) includes unattached range scans of its addresses.
+
 ### Network scans no longer time out on devices that rate-limit SYNs
 
 **Range scans failed router and appliance addresses with `network scanner error

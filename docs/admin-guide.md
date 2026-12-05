@@ -1178,8 +1178,21 @@ both mostly listed the same results twice. In the single-server layout
 namespace** so overlay addresses are reachable; elsewhere (Kubernetes, an external
 jump host) hosts are scanned on their LAN address and each scan carries a note
 saying so. If the scanner should reach the overlay and cannot, the scan is recorded
-**unreachable** on the overlay rather than quietly replaced with a LAN scan. The
-roll-up shows each host's latest scan, whichever path it used.
+**unreachable** on the overlay rather than quietly replaced with a LAN scan.
+
+**One entry per device.** The page lists each device once, merging the latest scan
+from every source that reached it: the host's own scan (whichever path it used) and
+the latest range scan of each of its addresses. A range scan records only an IP, and
+most hosts have no address configured, so addresses are matched to hosts by
+everything Provenance knows: the configured address and overlay address, the primary
+IP and **every interface address the monitor collected** (how the gateway's LAN
+address is recognised), and the address the host's own latest LAN or overlay scan
+used (the only record for unmonitored switches and access points). An address two
+hosts claim — Docker's `172.17.0.1`, a stale DHCP lease — is matched to neither and
+stays its own entry. Each port and finding appears once with the scans that saw it,
+so a port reachable on the LAN but not over the overlay shows as exactly that. New
+range scans attach their rows to the matched host when they are written, and a
+host's own page includes range scans of its addresses.
 
 **Unreachable is not clean.** An address that does not answer is recorded as
 **unreachable** with a reason, never as "0 findings". In a scheduled scan it counts
@@ -1269,8 +1282,9 @@ so raise the caps rather than let a slow device time out.
 | Action | Endpoint |
 |--------|----------|
 | Scan hosts / a group | `POST /net-scans` (`Host.Scan`) |
-| Fleet roll-up / exposed services | `GET /net-scans/latest`, `GET /net-scans/exposed` (`Host.Scan`) |
-| A host's latest scan per path | `GET /net-scans/hosts/{hostId}` (`Host.Scan`) |
+| One entry per device, merged (the page) | `GET /net-scans/exposure` (`Host.Scan`) |
+| Per-scan roll-up / exposed services (older, one row per scan or port) | `GET /net-scans/latest`, `GET /net-scans/exposed` (`Host.Scan`) |
+| A host's latest host scan and range scans of its addresses | `GET /net-scans/hosts/{hostId}` (`Host.Scan`) |
 | Scanner status | `GET /net-scans/status` (`Host.Scan`) |
 | Update / import templates | `POST /net-scans/templates/update`, `/templates/import` (`System.Configure`) |
 | Ranges | `GET /net-scan-ranges` (`Host.Scan`); `POST/PUT/DELETE` (`System.Configure`); `POST /net-scan-ranges/{id}/scan` (`Host.Scan`) |

@@ -101,7 +101,8 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"ExposedServices", func() error { _, err := s.ExposedServices(ctx); return err }},
 		{"PreviousNetPorts", func() error { _, _, err := s.PreviousNetPorts(ctx, id); return err }},
 		{"ListNetScanRanges", func() error { _, err := s.ListNetScanRanges(ctx); return err }},
-		{"HostIDsByAddress", func() error { _, err := s.HostIDsByAddress(ctx); return err }},
+		{"NetScanAddressIndex", func() error { _, err := s.NetScanAddressIndex(ctx); return err }},
+		{"LatestNetScansBySource", func() error { _, err := s.LatestNetScansBySource(ctx); return err }},
 		{"ExportNetScanFindings", func() error {
 			_, err := s.ExportNetScanFindings(ctx, time.Now().Add(-time.Hour), time.Now())
 			return err
@@ -129,6 +130,7 @@ func TestStoreQueriesParse(t *testing.T) {
 		"EnabledStackComposes", "LastCheckedAt", "ListStacks", "ListUpdateRollouts",
 		"UnhealthyContainers", "ListNetScans", "LatestNetScans", "LatestNetScansForHost",
 		"ExposedServices", "PreviousNetPorts", "ListNetScanRanges", "LatestVulnCVEsForHost",
+		"NetScanAddressIndex", "LatestNetScansBySource",
 	} {
 		if !covered[m] {
 			t.Errorf("%s is not exercised here", m)

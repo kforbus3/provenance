@@ -38,6 +38,7 @@ func Mount(r chi.Router, d *app.Deps, svc *Service) {
 		scan.Get("/net-scans/status", h.status)
 		scan.Get("/net-scans/latest", h.latest)
 		scan.Get("/net-scans/exposed", h.exposed)
+		scan.Get("/net-scans/exposure", h.exposure)
 		scan.Get("/net-scans/hosts/{hostId}", h.host)
 		scan.Delete("/net-scans/failed", h.clearFailed)
 		conf.Post("/net-scans/templates/update", h.templatesUpdate)

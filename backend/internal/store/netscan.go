@@ -342,15 +342,29 @@ func (s *Store) LatestNetScans(ctx context.Context) ([]models.NetScan, error) {
 }
 
 // LatestNetScansForHost returns a host's most recent finished host scan (overlay or
-// LAN) and its most recent range scan, if any, with services and findings.
+// LAN) and the most recent range scan of each of its addresses, with services and
+// findings. A range scan counts when it was attached to the host or when, unattached,
+// its address is one the host is known by (NetScanAddressIndex) -- most hosts have
+// no address configured, so a range scan made before the host was known, or of an
+// address only the monitor had seen, would otherwise never reach the host's page.
+// Those rows are returned attributed to the host.
 func (s *Store) LatestNetScansForHost(ctx context.Context, hostID uuid.UUID) ([]models.NetScan, error) {
+	idx, err := s.NetScanAddressIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+netScanCols+netScanFrom+`
 		WHERE ns.id IN (
-			SELECT DISTINCT ON (n2.path = 'range') n2.id FROM net_scans n2
-			WHERE n2.host_id=$1 AND n2.status IN ('completed','unreachable')
-			ORDER BY n2.path = 'range', n2.created_at DESC)
-		ORDER BY ns.path`, hostID)
+			SELECT DISTINCT ON (k) id FROM (
+				SELECT n2.id, n2.created_at,
+				       CASE WHEN n2.path = 'range' THEN 'r:' || n2.target ELSE 'h' END AS k
+				FROM net_scans n2
+				WHERE n2.status IN ('completed','unreachable')
+				  AND (n2.host_id = $1
+				       OR (n2.host_id IS NULL AND n2.path = 'range' AND n2.target = ANY($2)))) x
+			ORDER BY k, created_at DESC)
+		ORDER BY ns.path, ns.target`, hostID, idx.AddrsOf(hostID))
 	if err != nil {
 		return nil, err
 	}
@@ -359,6 +373,11 @@ func (s *Store) LatestNetScansForHost(ctx context.Context, hostID uuid.UUID) ([]
 		return nil, err
 	}
 	for i := range scans {
+		if scans[i].HostID == nil {
+			id := hostID
+			scans[i].HostID = &id
+			scans[i].Hostname = idx.Names[hostID]
+		}
 		if err := s.fillNetScan(ctx, &scans[i]); err != nil {
 			return nil, err
 		}
@@ -557,30 +576,6 @@ func (s *Store) DeleteNetScanRange(ctx context.Context, id uuid.UUID) error {
 		return ErrNotFound
 	}
 	return nil
-}
-
-// HostIDsByAddress maps managed hosts' addresses (LAN and overlay) to their ids, so a
-// range scan can attach what it finds to a host it already knows.
-func (s *Store) HostIDsByAddress(ctx context.Context) (map[string]uuid.UUID, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, COALESCE(address,''), COALESCE(host(wg_address),'') FROM hosts`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		var a, w string
-		if err := rows.Scan(&id, &a, &w); err != nil {
-			return nil, err
-		}
-		for _, v := range []string{a, w} {
-			if v != "" {
-				out[v] = id
-			}
-		}
-	}
-	return out, rows.Err()
 }
 
 // LatestVulnCVEsForHost returns the CVEs on a host's most recent completed package

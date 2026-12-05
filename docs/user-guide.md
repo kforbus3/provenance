@@ -300,9 +300,16 @@ something on the network knocks. Each host is checked on its overlay (tunnel) ad
 — or its normal address if it has no tunnel — every port, without logging in to
 anything.
 
-- **Exposed services** lists every port that answered, what is running there, and
-  any problems found — old TLS versions, weak SSH settings, a database that needs
-  no password, a known vulnerable version.
+- **Hosts and devices** lists each machine **once** — your managed hosts, plus any
+  other device a network range scan found — with its open ports at a glance and
+  its findings. A host's own scan and a range scan of its address are merged into
+  the one entry, so the gateway is not listed both as "router" and as its IP.
+- **Click a row** for everything about that device: every open port and what is
+  running there, every problem found — old TLS versions, weak SSH settings, a
+  database that needs no password, a known vulnerable version — and which scan saw
+  each one, plus the scans themselves.
+- **Filter** by port, service or program (type `5432` or `nginx`) to find every
+  device exposing it.
 - **Unexpected** means a port answered but the host itself does not show anything
   listening on it — usually a port forward. Worth a look.
 - **Unreachable** means the host did not answer at all. It was *not checked* —
