@@ -75,7 +75,7 @@ spec:
             - name: NETSCAN_CONCURRENCY
               value: "2"
             - name: NETSCAN_TIMEOUT
-              value: "1800"
+              value: "21600"
             - name: TMPDIR
               value: /tmp
           readinessProbe:

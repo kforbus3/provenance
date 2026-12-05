@@ -80,8 +80,11 @@ NUCLEI_RATE = int(os.environ.get("NETSCAN_NUCLEI_RATE", "100"))
 NUCLEI_RATE_MAX = int(os.environ.get("NETSCAN_NUCLEI_RATE_MAX", "500"))
 # Addresses scanned at once. Each scan is a port sweep plus several nuclei passes.
 CONCURRENCY = int(os.environ.get("NETSCAN_CONCURRENCY", "2"))
-# Wall-clock cap for one address, end to end.
-SCAN_TIMEOUT = int(os.environ.get("NETSCAN_TIMEOUT", "1800"))
+# Wall-clock cap for one address, end to end, and for a range's discovery sweep.
+# Six hours: a guard against a hung tool, not a budget a slow device should hit.
+# It was 30 minutes, and a router that rate-limits SYNs to 25/s (OpenWrt's default)
+# needs ~45 minutes for the full sweep alone; a timed-out sweep returns nothing.
+SCAN_TIMEOUT = int(os.environ.get("NETSCAN_TIMEOUT", "21600"))
 TEMPLATES_TIMEOUT = int(os.environ.get("NETSCAN_TEMPLATES_TIMEOUT", "900"))
 MAX_TEMPLATES_UPLOAD = int(os.environ.get("NETSCAN_MAX_TEMPLATES_BYTES", str(512 << 20)))
 # The overlay network the jump host serves (WireGuard or OpenVPN). When set, /healthz
