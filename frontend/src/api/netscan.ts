@@ -126,6 +126,103 @@ export interface ExposedService {
   worstSeverity?: string;
 }
 
+// --- the exposure view: one entry per device ------------------------------------------
+//
+// A device can be reached by its own host scan (overlay or LAN) and by a range scan of
+// each address it answers on. The backend groups the latest scan from every source by
+// the device behind it -- a managed host, matched by every address it is known by, or
+// an address no host claims -- and merges what they saw, each port and finding once
+// with the scans that saw it.
+
+export interface Sighting {
+  scanId: string;
+  path: NetPath;
+  target: string;
+  scannedAt: string;
+}
+
+export interface ExposureSource {
+  scanId: string;
+  path: NetPath;
+  target: string;
+  status: NetScanStatus;
+  reason?: string;
+  rangeName?: string;
+  openPorts: number;
+  durationSec: number;
+  warnings?: string[];
+  scannedAt: string;
+}
+
+export interface ExposurePort extends NetService {
+  seenOn: Sighting[];
+  findings: number;
+  worstSeverity?: string;
+}
+
+export interface ExposureFinding extends NetFinding {
+  seenOn: Sighting[];
+}
+
+export interface ExposureHost {
+  /** "host:<id>" for a managed host, "addr:<ip>" for an address no host claims. */
+  key: string;
+  hostId?: string;
+  hostname?: string;
+  addresses: string[];
+  paths: NetPath[];
+  /** "completed" when any source assessed the device; "unreachable" when none did. */
+  status: NetScanStatus;
+  reason?: string;
+  openPorts: number;
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unexpected: number;
+  lastScanned: string;
+  listenersKnown: boolean;
+  listeningNotReachable: NetListener[];
+  sources: ExposureSource[];
+  ports: ExposurePort[];
+  findings: ExposureFinding[];
+}
+
+export async function netExposure(): Promise<ExposureHost[]> {
+  const { data } = await api.get<{ hosts: ExposureHost[] }>("/api/v1/net-scans/exposure");
+  return data.hosts ?? [];
+}
+
+export interface ExposureFilter {
+  path: "all" | NetPath;
+  unexpectedOnly: boolean;
+  findingsOnly: boolean;
+  /** Free text: host name, address, port number, service, product, process. */
+  q: string;
+}
+
+/** The device's display name: its host name, or its first address. */
+export function exposureLabel(h: Pick<ExposureHost, "hostname" | "addresses">): string {
+  return h.hostname || h.addresses[0] || "—";
+}
+
+// exposureMatches applies the page's filters to one device. A device matches the text
+// when its name, any address, or anything about any one of its ports does -- so
+// searching "5432" or "nginx" finds the devices exposing it.
+export function exposureMatches(h: ExposureHost, f: ExposureFilter): boolean {
+  if (f.path !== "all" && !h.paths.includes(f.path)) return false;
+  if (f.unexpectedOnly && h.unexpected === 0) return false;
+  if (f.findingsOnly && h.total === 0) return false;
+  const needle = f.q.trim().toLowerCase();
+  if (needle === "") return true;
+  const has = (v?: string | number) => String(v ?? "").toLowerCase().includes(needle);
+  if (has(h.hostname) || h.addresses.some(has)) return true;
+  return h.ports.some((p) =>
+    String(p.port) === needle || `${p.port}/${p.proto}` === needle ||
+    has(p.service) || has(p.product) || has(p.version) || has(p.process));
+}
+
 export interface NetScanRange {
   id: string;
   name: string;

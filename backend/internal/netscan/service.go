@@ -602,9 +602,11 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 		return fmt.Errorf("discover %s: %w", rng.CIDR, err)
 	}
 	jump := s.jumpAddrs(ctx)
-	hostIDs, err := s.store.HostIDsByAddress(ctx)
+	// Attach each address to the managed host it belongs to, by every address the
+	// host is known by -- not only a configured one, which most hosts lack.
+	idx, err := s.store.NetScanAddressIndex(ctx)
 	if err != nil {
-		hostIDs = map[string]uuid.UUID{}
+		s.log.Warn("netscan range: address index", "err", err)
 	}
 	sem := make(chan struct{}, rangeConcurrency)
 	var wg sync.WaitGroup
@@ -613,7 +615,7 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 			continue
 		}
 		var hid *uuid.UUID
-		if id, ok := hostIDs[a]; ok {
+		if id, ok := idx.Lookup(a); ok {
 			hid = &id
 		}
 		rid := rng.ID
