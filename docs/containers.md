@@ -294,6 +294,40 @@ only bury the message under copies of itself.
 **Resume** resets the attempt count, so a host you have just asked to go again
 does not sit out a pause from before you asked.
 
+### Old versions are removed afterwards
+
+A rollout pulls the new image onto every host. Nothing used to remove the old
+one, so a host that took every update kept every version it had ever run: one
+GPU host held 75 images, 136 GB of them used by nothing, and crossed the
+low-disk warning without anybody having put anything on it.
+
+Now, once a host has **verified**, Provenance removes the other tags of each
+repository that landed there. It keeps:
+
+- the **new tag**, and the **tag it replaced** — the version a rollback during
+  the soak or the 24-hour watch deploys. The next rollout of that repository
+  removes it;
+- **every tag a compose file names**: the stacks Provenance manages, and the
+  files of every compose project with a container on the host, running or
+  stopped. A file can name a tag nothing runs — a service behind a profile that
+  is switched off — and removing it would turn the next `up` into a pull;
+- **every tag a container uses**, running or stopped. Docker refuses to delete
+  an image a container uses, but only while it is the image's last tag; with a
+  second tag it just untags, and the container's own reference disappears.
+
+A repository that a compose file on the host names through a variable
+(`image: app:${BUILD}`) or by digest alone is left alone on that host, because
+which tag it needs cannot be known from outside. Images of any other
+repository, and images built locally, are never touched. Removal is never
+forced, so Docker's own refusal still stands behind all of this.
+
+None of it can fail or hold up a rollout: the host is already verified, and a
+tag that cannot be removed is recorded and left. What was removed — and what
+was not, and why, and how much space the host gained — is written to the audit
+log as `container.images_pruned`.
+
+Set `PROV_ROLLOUT_PRUNE_OLD_IMAGES=false` to keep every version.
+
 ### Pausing, resuming, cancelling
 
 - **Pause** stops new hosts starting. Hosts mid-deploy finish.

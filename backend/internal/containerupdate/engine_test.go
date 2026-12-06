@@ -46,6 +46,8 @@ type fakeStore struct {
 	// whatever RolloutImages returns -- as the real columns would be.
 	imgCanary  map[string]time.Time
 	imgChecked map[string]time.Time
+	// audits records what the engine wrote to the audit log.
+	audits []models.AuditEvent
 	// The clock changed_at is stamped from, as the real store's now() would.
 	// newEngine points it at the engine's clock so a test that moves time moves
 	// both.
@@ -218,6 +220,13 @@ func (f *fakeStore) UpsertStack(_ context.Context, in store.StackInput) (*store.
 	}
 	f.stacks[in.HostID] = append(f.stacks[in.HostID], st)
 	return &st, nil
+}
+
+func (f *fakeStore) AppendAudit(_ context.Context, ev models.AuditEvent) (*models.AuditEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.audits = append(f.audits, ev)
+	return &ev, nil
 }
 
 func (f *fakeStore) GetSetting(_ context.Context, _ string) (json.RawMessage, error) {

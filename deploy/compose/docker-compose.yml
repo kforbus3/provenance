@@ -310,6 +310,9 @@ services:
       PROV_UPDATES_DIR: /var/lib/prov/updates
       # Optional signed release-channel index for the "check for updates" button.
       PROV_UPDATE_CHANNEL_URL: ${PROV_UPDATE_CHANNEL_URL:-${FLEET_UPDATE_CHANNEL_URL:-}}
+      # After a container update rollout verifies on a host, remove the other tags of each
+      # repository that landed there (keeps the new and previous tag, compose-named and in-use tags).
+      PROV_ROLLOUT_PRUNE_OLD_IMAGES: ${PROV_ROLLOUT_PRUNE_OLD_IMAGES:-}
     volumes:
       - headlamp-clusters:/headlamp/clusters
       - recordings:/var/lib/prov/recordings

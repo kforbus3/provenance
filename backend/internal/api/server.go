@@ -290,6 +290,9 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	// up" that would drift from the one an operator uses by hand.
 	s.updateEngine = containerupdate.New(st, s.stacks, s.commandSvc, log)
 	s.updateEngine.SetNotifier(s.Notify)
+	// A rollout pulls the new image onto every host and, without this, never
+	// removes the old one: hosts filled their disks with versions nothing ran.
+	s.updateEngine.SetPruneOldImages(cfg.RolloutPruneOldImages)
 	s.scheduler = scheduler.New(st, s.scanSvc, s.vulnScan, s.msrcSvc, s.playbookSvc, s.winscriptSvc, s.Notify, log)
 	s.scheduler.SetNetScan(s.netScan)
 	s.backups = backup.New(st, cfg, log)

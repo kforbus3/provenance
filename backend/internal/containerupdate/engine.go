@@ -47,6 +47,8 @@ type Store interface {
 		from time.Time, window time.Duration) error
 	DueRolloutWatches(ctx context.Context, now time.Time, every time.Duration) ([]store.RolloutWatch, error)
 	SetRolloutWatchChecked(ctx context.Context, id uuid.UUID, at time.Time, regression string) error
+	// Records what the post-rollout image cleanup removed. See pruneOldImages.
+	AppendAudit(ctx context.Context, e models.AuditEvent) (*models.AuditEvent, error)
 }
 
 // Deployer applies a stack to its host, pulling images first.
@@ -123,6 +125,9 @@ type Engine struct {
 	// nfy is optional: an engine with no notifier still runs rollouts, it just
 	// tells nobody when one stops. Nil in the tests that do not care.
 	nfy Notifier
+	// pruneOld removes the old image versions a verified rollout leaves on a
+	// host. See prune.go and SetPruneOldImages.
+	pruneOld bool
 }
 
 // Notifier is the part of the notification service this engine uses. An
@@ -789,6 +794,12 @@ func (e *Engine) applyAll(ctx context.Context, r store.UpdateRollout, images []s
 	// keeps looking: see watch.
 	if err := e.store.CreateRolloutWatches(ctx, r.ID, hostID, landed, e.now(), WatchWindow); err != nil {
 		e.log.Warn("update rollout: opening the post-rollout watch", "host", hostID, "err", err)
+	}
+	// After verified is recorded, so nothing here can change the host's outcome;
+	// and only for what actually landed, so a host that skipped an image keeps
+	// every version of it.
+	if e.pruneOld {
+		e.pruneOldImages(ctx, r, hostID, landed)
 	}
 	// The cached registry answers now describe what this host was running BEFORE
 	// the rollout. Dropped here, where every path that succeeds converges, rather
