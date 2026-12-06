@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.14 — 2026-12-05
 
 ### Rollouts remove the image versions they replace
 
