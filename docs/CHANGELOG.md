@@ -7,6 +7,24 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ## Unreleased
 
+### Rollouts remove the image versions they replace
+
+**Hosts kept every image version a rollout had ever pulled.** A rollout pulls the
+new tag and nothing removed the old one; one GPU host held 75 images, 136 GB of
+them unused, and reached the low-disk warning on update leftovers alone.
+
+- **After a host verifies**, the other tags of each repository that landed on it
+  are removed (`docker rmi` by tag, never forced). Kept: the new tag, the tag it
+  replaced (for a rollback during the soak and watch), every tag named by a
+  managed stack or by the compose file of any project with a container on the
+  host, and every tag a container uses, running or stopped.
+- **A repository a host's compose file names through a variable or by digest
+  alone is left alone** on that host. Other repositories and locally built images
+  are never touched.
+- **Nothing here fails or delays a rollout's outcome**; results go to the audit
+  log as `container.images_pruned` (removed, not removed and why, bytes freed).
+- **`PROV_ROLLOUT_PRUNE_OLD_IMAGES`** (default `true`) turns it off.
+
 ### Network exposure lists each device once
 
 **The page listed the same device several times.** The gateway appeared as the

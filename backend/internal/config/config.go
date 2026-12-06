@@ -453,6 +453,13 @@ type Config struct {
 	// updates; manual bundle upload still works.
 	UpdateChannelURL string
 
+	// RolloutPruneOldImages removes, after a container update rollout verifies on
+	// a host, the other tags of each repository that landed there -- keeping the
+	// new tag, the one it replaced, every tag a compose file names and every tag a
+	// container uses (PROV_ROLLOUT_PRUNE_OLD_IMAGES, default true). Without it
+	// every rollout leaves its old image behind for good.
+	RolloutPruneOldImages bool
+
 	// VaultPassphrase encrypts stored credentials (the secrets vault) at rest with
 	// secretbox. Must be set and distinct from the CA passphrase in production;
 	// falls back to the CA passphrase in development. Resolve it via VaultKey().
@@ -613,6 +620,7 @@ func Load() (*Config, error) {
 		UpdaterURL:             env("PROV_UPDATER_URL", "http://prov-updater:9000"),
 		UpdaterToken:           env("PROV_UPDATER_TOKEN", ""),
 		UpdateChannelURL:       env("PROV_UPDATE_CHANNEL_URL", ""),
+		RolloutPruneOldImages:  envBool("PROV_ROLLOUT_PRUNE_OLD_IMAGES", true),
 		BackupPassphrase:       env("PROV_BACKUP_PASSPHRASE", ""),
 		VaultPassphrase:        env("PROV_VAULT_PASSPHRASE", ""),
 		GuacdAddr:              env("PROV_GUACD_ADDR", "guacd:4822"),
