@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -45,11 +44,14 @@ func newClient(apiURL, tokenID, secret, fingerprint string, timeout time.Duratio
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if pin := normaliseFingerprint(fingerprint); pin != "" {
 		tlsCfg.InsecureSkipVerify = true //nolint:gosec // replaced by the exact-certificate pin below
-		tlsCfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if len(raw) == 0 {
+		// VerifyConnection, not VerifyPeerCertificate: it runs on every
+		// connection, including a resumed session, which VerifyPeerCertificate
+		// does not see -- a resumed session would otherwise skip the pin.
+		tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
 				return fmt.Errorf("the server presented no certificate")
 			}
-			sum := sha256.Sum256(raw[0])
+			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
 			if got := hex.EncodeToString(sum[:]); got != pin {
 				return fmt.Errorf("the server's certificate fingerprint %s does not match the pinned one", got)
 			}
