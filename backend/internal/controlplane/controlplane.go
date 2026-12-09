@@ -46,7 +46,7 @@ func Is(host *models.Host, cfg *config.Config) bool {
 		}
 	}
 	// Operator-declared control-plane hosts.
-	for _, h := range cfg.ControlPlaneHosts {
+	for _, h := range cfg.Live().ControlPlaneHosts {
 		if ids[strings.ToLower(strings.TrimSpace(h))] {
 			return true
 		}

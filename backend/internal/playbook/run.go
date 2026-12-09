@@ -39,8 +39,8 @@ const (
 // runTimeout is the wall-clock bound for one run: the configured value, or the
 // default when it is unset or nonsensical.
 func (s *Service) runTimeout() time.Duration {
-	if s.cfg != nil && s.cfg.PlaybookTimeout > 0 {
-		return s.cfg.PlaybookTimeout
+	if s.cfg != nil && s.cfg.Live().PlaybookTimeout > 0 {
+		return s.cfg.Live().PlaybookTimeout
 	}
 	return defaultRunTimeout
 }

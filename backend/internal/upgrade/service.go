@@ -433,11 +433,11 @@ func (s *Service) clusterRoster(ctx context.Context) []ClusterMember {
 // CheckForUpdate fetches the configured release channel and reports the newest
 // applicable upgrade for the running version (nil if already current or no channel).
 func (s *Service) CheckForUpdate(ctx context.Context) (CheckResult, error) {
-	res := CheckResult{CurrentVersion: s.version, ChannelEnabled: s.cfg.UpdateChannelURL != "", Cluster: s.clusterRoster(ctx)}
+	res := CheckResult{CurrentVersion: s.version, ChannelEnabled: s.cfg.Live().UpdateChannelURL != "", Cluster: s.clusterRoster(ctx)}
 	if !res.ChannelEnabled {
 		return res, nil
 	}
-	idx, err := release.FetchChannel(ctx, s.client, s.cfg.UpdateChannelURL, s.trusted)
+	idx, err := release.FetchChannel(ctx, s.client, s.cfg.Live().UpdateChannelURL, s.trusted)
 	if err != nil {
 		return res, err
 	}
@@ -487,10 +487,10 @@ func (s *Service) federationSites(ctx context.Context, target string) ([]SiteVer
 // applicable one if version is empty), streams it to the staging area, and applies it
 // through the same pipeline as an uploaded bundle.
 func (s *Service) PullAndApply(ctx context.Context, version, actorName string) error {
-	if s.cfg.UpdateChannelURL == "" {
+	if s.cfg.Live().UpdateChannelURL == "" {
 		return fmt.Errorf("no update channel is configured")
 	}
-	idx, err := release.FetchChannel(ctx, s.client, s.cfg.UpdateChannelURL, s.trusted)
+	idx, err := release.FetchChannel(ctx, s.client, s.cfg.Live().UpdateChannelURL, s.trusted)
 	if err != nil {
 		return err
 	}

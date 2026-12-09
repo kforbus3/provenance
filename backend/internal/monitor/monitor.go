@@ -193,7 +193,7 @@ func (m *Monitor) Run(ctx context.Context, leader func() bool) {
 // [1, maxMonitorConcurrency] so throughput can be raised for a large fleet up to a
 // documented safe ceiling without a fat-fingered config melting the jump host.
 func (m *Monitor) monitorConcurrency() int {
-	n := m.cfg.MonitorConcurrency
+	n := m.cfg.Live().MonitorConcurrency
 	if n < 1 {
 		n = defaultMonitorConcurrency
 	}
@@ -290,7 +290,7 @@ func (m *Monitor) probeHost(ctx context.Context, h models.Host) {
 			// Collect over WinRM every sweep while online: inventory changes rarely but
 			// resource metrics (disk, memory, network) are live, and it's a single call
 			// reusing the jump connection we already opened.
-			if m.cfg.RDPCollectFacts && st.Status == "online" {
+			if m.cfg.Live().RDPCollectFacts && st.Status == "online" {
 				if f := m.collectWindowsFactsOver(ctx, jump, &h); f != nil {
 					inv = f.inv
 					metrics = f.metrics
@@ -339,8 +339,8 @@ func (m *Monitor) probeHost(ctx context.Context, h models.Host) {
 		}
 		// Append to the metric history time series (throttled to the configured
 		// sample cadence in the store). Skipped when history is disabled.
-		if m.cfg.MetricHistoryRetention > 0 {
-			if err := m.store.RecordMetricHistory(ctx, h.ID, *metrics, m.cfg.MetricHistorySample); err != nil {
+		if m.cfg.Live().MetricHistoryRetention > 0 {
+			if err := m.store.RecordMetricHistory(ctx, h.ID, *metrics, m.cfg.Live().MetricHistorySample); err != nil {
 				m.log.Warn("monitor record metric history", "host", h.Hostname, "err", err)
 			}
 		}
@@ -369,7 +369,7 @@ func (m *Monitor) probeConfirmed(ctx context.Context, h *models.Host, prev strin
 		select {
 		case <-ctx.Done():
 			return st, inv, metrics
-		case <-time.After(m.cfg.MonitorConfirmDelay):
+		case <-time.After(m.cfg.Live().MonitorConfirmDelay):
 		}
 		st, inv, metrics = run()
 		if reason = confirmNeeded(h, prev, prevWG, &st); reason == "" {
@@ -424,7 +424,7 @@ func (m *Monitor) notifyOverlayTransition(ctx context.Context, h models.Host, pr
 // offlineConfirmations is the total consecutive failed probes required to flip an
 // online host offline (minimum 1 = the old single-check behavior).
 func (m *Monitor) offlineConfirmations() int {
-	if n := m.cfg.MonitorOfflineConfirmations; n >= 1 {
+	if n := m.cfg.Live().MonitorOfflineConfirmations; n >= 1 {
 		return n
 	}
 	return 3
@@ -504,7 +504,7 @@ func (m *Monitor) collectWindowsFactsOver(ctx context.Context, jump *ssh.Client,
 	// facts, so run it only when the last check is stale (hourly) rather than every
 	// sweep — the counts are preserved by UpsertInventory's COALESCE in between.
 	dueUpdates := updatesStale(h.Inventory)
-	f, err := winrm.Collect(ctx, dial, cands[0], user, pass, m.cfg.RDPWinRMPorts, dueUpdates)
+	f, err := winrm.Collect(ctx, dial, cands[0], user, pass, m.cfg.Live().RDPWinRMPorts, dueUpdates)
 	if err != nil {
 		m.log.Debug("rdp facts: winrm collect", "host", h.Hostname, "err", err)
 		return nil
@@ -512,7 +512,7 @@ func (m *Monitor) collectWindowsFactsOver(ctx context.Context, jump *ssh.Client,
 	// Refresh the installed-software inventory on the same (hourly) cadence as the
 	// updates search, so the software-inventory view stays current without scanning.
 	if dueUpdates {
-		if sw, serr := winrm.CollectSoftware(ctx, dial, cands[0], user, pass, m.cfg.RDPWinRMPorts, 3*time.Minute); serr == nil {
+		if sw, serr := winrm.CollectSoftware(ctx, dial, cands[0], user, pass, m.cfg.Live().RDPWinRMPorts, 3*time.Minute); serr == nil {
 			items := make([]models.WindowsSoftware, 0, len(sw))
 			for _, s := range sw {
 				items = append(items, models.WindowsSoftware{Name: s.Name, Version: s.Version, Publisher: s.Publisher})

@@ -390,7 +390,7 @@ func (h *handler) upload(w http.ResponseWriter, r *http.Request) {
 	// Enforce the configured cap (0 = unlimited) and REJECT oversized uploads
 	// rather than silently truncating. The partial remote file is removed.
 	body := r.Body
-	if limit := h.d.Cfg.MaxUploadBytes; limit > 0 {
+	if limit := h.d.Cfg.Live().MaxUploadBytes; limit > 0 {
 		body = http.MaxBytesReader(w, r.Body, limit)
 	}
 	n, cerr := io.Copy(dst, &touchReader{r: body, touch: h.sessionToucher(p)})
@@ -398,7 +398,7 @@ func (h *handler) upload(w http.ResponseWriter, r *http.Request) {
 		var mbe *http.MaxBytesError
 		if errors.As(cerr, &mbe) {
 			uploadFailed(http.StatusRequestEntityTooLarge,
-				fmt.Sprintf("file exceeds the %d-byte upload limit", h.d.Cfg.MaxUploadBytes))
+				fmt.Sprintf("file exceeds the %d-byte upload limit", h.d.Cfg.Live().MaxUploadBytes))
 			return
 		}
 		uploadFailed(http.StatusBadGateway, "write: "+cerr.Error())

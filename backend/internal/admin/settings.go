@@ -21,6 +21,10 @@ func (h *handler) listSettings(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) getSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
+	if store.IsRuntimeSettingKey(key) {
+		httpx.WriteError(w, http.StatusNotFound, "setting not found")
+		return
+	}
 	value, err := h.d.Store.GetSetting(r.Context(), key)
 	if err != nil {
 		if err == store.ErrNotFound {
@@ -37,6 +41,12 @@ func (h *handler) setSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
 	if key == "" {
 		httpx.WriteError(w, http.StatusBadRequest, "key is required")
+		return
+	}
+	// The tunables are validated, sealed and applied by their own endpoint; a raw
+	// write here would skip all three.
+	if store.IsRuntimeSettingKey(key) {
+		httpx.WriteError(w, http.StatusBadRequest, "this setting is edited in its own Settings card")
 		return
 	}
 	var value json.RawMessage

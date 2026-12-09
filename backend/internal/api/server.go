@@ -85,6 +85,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/registry"
 	"github.com/kforbus3/provenance/backend/internal/reports"
 	"github.com/kforbus3/provenance/backend/internal/reportsched"
+	"github.com/kforbus3/provenance/backend/internal/runtimesettings"
 	"github.com/kforbus3/provenance/backend/internal/scan"
 	"github.com/kforbus3/provenance/backend/internal/scheduler"
 	"github.com/kforbus3/provenance/backend/internal/scim"
@@ -97,6 +98,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/store"
 	"github.com/kforbus3/provenance/backend/internal/support"
 	"github.com/kforbus3/provenance/backend/internal/system"
+	"github.com/kforbus3/provenance/backend/internal/telemetry"
 	"github.com/kforbus3/provenance/backend/internal/tenantapi"
 	"github.com/kforbus3/provenance/backend/internal/terminal"
 	"github.com/kforbus3/provenance/backend/internal/uebaapi"
@@ -159,6 +161,7 @@ type Server struct {
 	alerts       *alerts.Evaluator
 	aptMirror    *aptmirror.Checker
 	proxmox      *proxmox.Syncer
+	runtime      *runtimesettings.Service
 	digest       *digest.Service
 	reportSched  *reportsched.Service
 	rotator      *credvault.Rotator
@@ -180,6 +183,17 @@ type Server struct {
 // no write subsystem is started (the caller skips InitBackground).
 func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version string, standby bool) *Server {
 	st := store.New(db)
+	// The tunables saved in Settings take effect before anything below reads
+	// them. Failing to read them is not fatal: the environment's values apply.
+	rt := runtimesettings.New(st, cfg, cfg.CAKeyPassphrase, log)
+	{
+		lctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := rt.Load(lctx); err != nil {
+			log.Warn("stored settings not loaded; the environment's values apply", "err", err)
+		}
+		cancel()
+	}
+	rt.OnChange(func(t *config.Tunables) { telemetry.SetLevel(t.LogLevel) })
 	authSvc := auth.NewService(st, cfg, log)
 	caMgr := ca.New(st, cfg)
 	vault := identity.NewVault()
@@ -198,6 +212,7 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s := &Server{
 		Cfg: cfg, DB: db, Log: log, Version: version, Standby: standby,
 		Store:   st,
+		runtime: rt,
 		Auth:    authSvc,
 		CA:      caMgr,
 		Issuer:  issuer,
@@ -259,6 +274,7 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.vulnScan = vulnscan.New(st, cfg, log, gateway, issuer, s.Notify)
 	s.netScan = netscan.New(st, cfg, log, gateway, issuer, s.Notify)
 	s.msrcSvc = msrc.New(st, cfg.MSRCAPIURL, cfg.MSRCMonths, log)
+	s.msrcSvc.SetSource(func() (string, int) { t := cfg.Live(); return t.MSRCAPIURL, t.MSRCMonths })
 	// Assistant action registry (propose→confirm→execute, plus approval for guarded
 	// actions); wired with the runner hooks it needs so this package reaches into
 	// neither the vulnscan nor the auth service directly.
@@ -301,7 +317,7 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.updateEngine.SetNotifier(s.Notify)
 	// A rollout pulls the new image onto every host and, without this, never
 	// removes the old one: hosts filled their disks with versions nothing ran.
-	s.updateEngine.SetPruneOldImages(cfg.RolloutPruneOldImages)
+	rt.OnChange(func(t *config.Tunables) { s.updateEngine.SetPruneOldImages(t.RolloutPruneOldImages) })
 	s.scheduler = scheduler.New(st, s.scanSvc, s.vulnScan, s.msrcSvc, s.playbookSvc, s.winscriptSvc, s.Notify, log)
 	s.scheduler.SetNetScan(s.netScan)
 	s.backups = backup.New(st, cfg, log)
@@ -312,11 +328,17 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.upgradeSvc = upgrade.New(st, cfg, log, s.Hub, s.backups, version)
 	s.auditFwd = auditfwd.New(st, cfg, log)
 	s.insights = insights.New(st, log, cfg.MetricHistoryRetention)
+	s.insights.SetMetricRetentionFunc(func() time.Duration { return cfg.Live().MetricHistoryRetention })
 	// Give the insight engine the log collector, so "this host is suddenly logging
 	// errors" reaches the dashboard and the daily digest without the operator having
 	// to go and search for it. New returns nil when no collector is configured, and
 	// SetLogSource handles that -- no collector simply means no log insights.
-	s.insights.SetLogSource(logsbroker.New(cfg.AldgateURL, cfg.AldgateUser, cfg.AldgatePassword))
+	// Asked for each time, so a collector set up or changed in Settings is used
+	// without a restart.
+	s.insights.SetLogSourceFunc(func() *logsbroker.Client {
+		t := cfg.Live()
+		return logsbroker.New(t.AldgateURL, t.AldgateUser, t.AldgatePassword)
+	})
 	s.digest = digest.New(st, s.insights, s.Notify, log)
 	// States worth an alert (a disk filling, a container crash-looping), announced
 	// when they start, escalate or clear rather than on every look. See package alerts.
@@ -456,6 +478,10 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	go s.backups.Run(ctx, s.isLeader)
 	go s.backupCopy.Run(ctx, s.isLeader)
 	go s.proxmox.Run(ctx, s.isLeader, func(err error) { s.Jobs.Record("proxmox-sync", err) })
+	// Every instance, not only the leader: each applies what another saved.
+	if s.runtime != nil {
+		go s.runtime.Run(ctx, time.Minute)
+	}
 	// Every five minutes, after a first monitor sweep has had time to collect
 	// metrics and container lists -- before that every host looks like it has none.
 	go s.alerts.Run(ctx, s.isLeader, 5*time.Minute, 10*time.Minute, func(err error) {
@@ -626,7 +652,7 @@ func (s *Server) distributeKRL(ctx context.Context) (int, int, error) {
 		return 0, 0, fmt.Errorf("ssh-keygen not available")
 	}
 	// Drop KRL entries for certificates that have already expired (keeps it small).
-	_, _ = s.Store.PruneExpiredRevocations(ctx, time.Now().Add(-s.Cfg.UserCertTTL))
+	_, _ = s.Store.PruneExpiredRevocations(ctx, time.Now().Add(-s.Cfg.Live().UserCertTTL))
 	caKeys, err := s.Store.ListActiveCAPublicKeys(ctx, "user")
 	if err != nil {
 		return 0, 0, fmt.Errorf("read CA public keys: %w", err)
@@ -880,7 +906,7 @@ func (s *Server) retentionLoop(ctx context.Context) {
 
 		// Prune host metric history past its retention window (0 = keep forever /
 		// disabled — the monitor also stops writing when retention is 0).
-		if ret := s.Cfg.MetricHistoryRetention; ret > 0 {
+		if ret := s.Cfg.Live().MetricHistoryRetention; ret > 0 {
 			if n, err := s.Store.PruneMetricHistoryBefore(ctx, time.Now().Add(-ret)); err != nil {
 				s.Log.Warn("prune metric history", "err", err)
 			} else if n > 0 {
@@ -964,7 +990,7 @@ func (s *Server) indexSessionCommands(ctx context.Context) {
 // 0 = keep forever. Errors are logged, not fatal — a failed prune must never take
 // down the server.
 func (s *Server) pruneActivity(ctx context.Context) {
-	ret := s.Cfg.ActivityRetention
+	ret := s.Cfg.Live().ActivityRetention
 	if ret <= 0 {
 		return
 	}
@@ -1064,7 +1090,7 @@ func (s *Server) pruneAudit(ctx context.Context) {
 // write inherits the credential's own tenant. PROV_VAULT_ROTATION_CHECK only sets how
 // often the leader checks; the per-credential interval is configured per credential.
 func (s *Server) vaultRotationLoop(ctx context.Context) {
-	interval := s.Cfg.VaultRotationCheck
+	interval := s.Cfg.Live().VaultRotationCheck
 	if interval <= 0 {
 		interval = 30 * time.Minute
 	}
@@ -1169,7 +1195,7 @@ func (s *Server) renewalLoop(ctx context.Context) {
 // is older than the configured threshold (it never auto-expires). Throttled to
 // roughly weekly so it nudges rather than spams.
 func (s *Server) checkCAAge(ctx context.Context) {
-	if s.Cfg.CARotateAfter <= 0 {
+	if s.Cfg.Live().CARotateAfter <= 0 {
 		return
 	}
 	created, err := s.Store.ActiveCACreatedAt(ctx, "user")
@@ -1177,7 +1203,7 @@ func (s *Server) checkCAAge(ctx context.Context) {
 		return
 	}
 	age := time.Since(created)
-	if age < s.Cfg.CARotateAfter {
+	if age < s.Cfg.Live().CARotateAfter {
 		return
 	}
 	if time.Since(s.lastCANotify) < 6*24*time.Hour {
@@ -1252,8 +1278,14 @@ func (s *Server) buildRouter() chi.Router {
 	// A stricter limit guards the unauthenticated auth/bootstrap endpoints; a
 	// looser one covers the rest of the API. health/ready/metrics are exempt so
 	// monitoring is never throttled.
-	general := ratelimit.New(s.Cfg.RateLimitPerMin, s.Cfg.RateLimitBurst)
-	authLimit := ratelimit.New(s.Cfg.AuthRateLimitPerMin, s.Cfg.AuthRateLimitBurst)
+	general := ratelimit.New(s.Cfg.Live().RateLimitPerMin, s.Cfg.Live().RateLimitBurst)
+	authLimit := ratelimit.New(s.Cfg.Live().AuthRateLimitPerMin, s.Cfg.Live().AuthRateLimitBurst)
+	if s.runtime != nil {
+		s.runtime.OnChange(func(t *config.Tunables) {
+			general.SetLimits(t.RateLimitPerMin, t.RateLimitBurst)
+			authLimit.SetLimits(t.AuthRateLimitPerMin, t.AuthRateLimitBurst)
+		})
+	}
 	// Which requests get the strict limiter: the ones that SUBMIT a credential.
 	//
 	// It used to be every path under /api/v1/auth, and that locked people out of
@@ -1427,7 +1459,9 @@ func (s *Server) registerRoutes(r chi.Router) {
 
 	// AI assistant: read-only NL queries over fleet data (local Ollama) plus guarded
 	// actions the user must confirm. The confirm/execute surface is mounted separately.
-	assistant.Mount(r, deps, assistant.New(s.Store, s.Log, s.insights, s.Cfg.MetricHistoryRetention, s.actionReg, s.scanSvc.Findings))
+	assistantSvc := assistant.New(s.Store, s.Log, s.insights, s.Cfg.MetricHistoryRetention, s.actionReg, s.scanSvc.Findings)
+	assistantSvc.SetMetricRetentionFunc(func() time.Duration { return s.Cfg.Live().MetricHistoryRetention })
+	assistant.Mount(r, deps, assistantSvc)
 	aiaction.Mount(r, deps, s.actionReg)
 
 	insights.Mount(r, deps, s.insights)
@@ -1445,6 +1479,9 @@ func (s *Server) registerRoutes(r chi.Router) {
 	backupcopy.Mount(r, deps, s.backupCopy)
 	// The hypervisor's own view: guests, their filesystems, backups, orphans.
 	proxmox.Mount(r, deps, s.proxmox)
+	if s.runtime != nil {
+		runtimesettings.Mount(r, deps, s.runtime)
+	}
 	imaging.Mount(r, deps, s.imagingSvc)
 
 	notify.Mount(r, s.Auth, s.Notify)

@@ -209,12 +209,12 @@ func (s *Service) CreateSession(ctx context.Context, u *models.User, ip, ua stri
 	if err != nil {
 		return nil, err
 	}
-	expires := time.Now().Add(s.cfg.RefreshTokenTTL)
+	expires := time.Now().Add(s.cfg.Live().RefreshTokenTTL)
 	sess, err := s.store.CreateSession(ctx, u.ID, refreshHash, ip, ua, mfaPassed, expires)
 	if err != nil {
 		return nil, err
 	}
-	access, err := IssueAccessToken(s.cfg.JWTSecret, u.ID, sess.ID, u.Username, s.cfg.AccessTokenTTL)
+	access, err := IssueAccessToken(s.cfg.JWTSecret, u.ID, sess.ID, u.Username, s.cfg.Live().AccessTokenTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func (s *Service) CreateSession(ctx context.Context, u *models.User, ip, ua stri
 	}
 	return &Tokens{
 		Access: access, Refresh: refresh, CSRF: csrf, RefreshHash: refreshHash,
-		AccessExpiry: time.Now().Add(s.cfg.AccessTokenTTL), Session: sess,
+		AccessExpiry: time.Now().Add(s.cfg.Live().AccessTokenTTL), Session: sess,
 	}, nil
 }
 
@@ -327,11 +327,11 @@ func (s *Service) Refresh(ctx context.Context, sessionID uuid.UUID, presentedRef
 	if err != nil {
 		return nil, err
 	}
-	expires := time.Now().Add(s.cfg.RefreshTokenTTL)
+	expires := time.Now().Add(s.cfg.Live().RefreshTokenTTL)
 	if err := s.store.RotateRefresh(ctx, sessionID, newHash, expires); err != nil {
 		return nil, err
 	}
-	access, err := IssueAccessToken(s.cfg.JWTSecret, u.ID, sessionID, u.Username, s.cfg.AccessTokenTTL)
+	access, err := IssueAccessToken(s.cfg.JWTSecret, u.ID, sessionID, u.Username, s.cfg.Live().AccessTokenTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +345,7 @@ func (s *Service) Refresh(ctx context.Context, sessionID uuid.UUID, presentedRef
 	}
 	return &Tokens{
 		Access: access, Refresh: newRefresh, CSRF: csrf, RefreshHash: newHash,
-		AccessExpiry: time.Now().Add(s.cfg.AccessTokenTTL), Session: sess,
+		AccessExpiry: time.Now().Add(s.cfg.Live().AccessTokenTTL), Session: sess,
 	}, nil
 }
 
@@ -425,10 +425,10 @@ func (s *Service) destroyUserSessions(ctx context.Context, userID, keep uuid.UUI
 // still force-closed (via endSession → onSessionDestroyed → Live.Close) once it
 // goes idle. Returns the number of sessions ended.
 func (s *Service) ReapStaleSessions(ctx context.Context) int {
-	if s.cfg.SessionIdleTTL <= 0 && s.cfg.SessionAbsoluteTTL <= 0 {
+	if s.cfg.Live().SessionIdleTTL <= 0 && s.cfg.Live().SessionAbsoluteTTL <= 0 {
 		return 0
 	}
-	stale, err := s.store.ListStaleSessions(ctx, s.cfg.SessionIdleTTL, s.cfg.SessionAbsoluteTTL)
+	stale, err := s.store.ListStaleSessions(ctx, s.cfg.Live().SessionIdleTTL, s.cfg.Live().SessionAbsoluteTTL)
 	if err != nil {
 		s.log.Warn("reap stale sessions: list", "err", err)
 		return 0
@@ -498,13 +498,13 @@ func (s *Service) loadPrincipal(ctx context.Context, claims *Claims) (*Principal
 	// End the session — AND destroy its ephemeral SSH credentials — when it goes
 	// idle, or when it exceeds the absolute maximum lifetime (a hard cap that
 	// rolling token refresh cannot extend).
-	if s.cfg.SessionIdleTTL > 0 && time.Since(sess.LastSeenAt) > s.cfg.SessionIdleTTL {
+	if s.cfg.Live().SessionIdleTTL > 0 && time.Since(sess.LastSeenAt) > s.cfg.Live().SessionIdleTTL {
 		if err := s.endSession(ctx, sess.ID); err != nil {
 			s.log.Warn("end idle session", "session", sess.ID, "err", err)
 		}
 		return nil, ErrSessionInvalid
 	}
-	if s.cfg.SessionAbsoluteTTL > 0 && time.Since(sess.CreatedAt) > s.cfg.SessionAbsoluteTTL {
+	if s.cfg.Live().SessionAbsoluteTTL > 0 && time.Since(sess.CreatedAt) > s.cfg.Live().SessionAbsoluteTTL {
 		if err := s.endSession(ctx, sess.ID); err != nil {
 			s.log.Warn("end session past absolute TTL", "session", sess.ID, "err", err)
 		}

@@ -198,7 +198,7 @@ func (h *handler) writeConsoleAuthz(w http.ResponseWriter, p *auth.Principal) {
 // deployment that has not run the collector's bootstrap. Falling back to the
 // admin account there would hand every reader the keys, so it fails instead.
 func (h *handler) tierFor(p *auth.Principal) (tier, basic string) {
-	cfg := h.d.Cfg
+	cfg := h.d.Cfg.Live() // one snapshot for the whole decision
 	if p.Has(permLogsAdminister) && cfg.AldgateConsoleAdminPassword != "" {
 		return "administer", basicAuth(cfg.AldgateConsoleAdminUser, cfg.AldgateConsoleAdminPassword)
 	}

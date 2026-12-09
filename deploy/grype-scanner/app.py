@@ -38,6 +38,11 @@ app = FastAPI(title="prov-grype-scanner", version="1")
 # (20m) so the scanner never 504s before the backend would wait — a host with a large
 # package database (e.g. an ML/CUDA box) can legitimately take several minutes.
 SCAN_TIMEOUT = int(os.environ.get("GRYPE_SCAN_TIMEOUT", "1200"))
+# Ceiling on the limit a request may ask for (X-Scan-Timeout, seconds). The
+# backend sends the limit set in Settings with each scan, so raising it there
+# needs no change here -- GRYPE_SCAN_TIMEOUT is only the default for a request
+# that sends none. This stops a request from asking for days.
+SCAN_TIMEOUT_MAX = int(os.environ.get("GRYPE_SCAN_TIMEOUT_MAX", "21600"))
 DB_TIMEOUT = int(os.environ.get("GRYPE_DB_TIMEOUT", "900"))
 
 # grype is CPU/memory-heavy (it loads the vuln DB per run). A scheduled "scan all
@@ -56,7 +61,9 @@ _scan_sem = asyncio.Semaphore(max(1, SCAN_CONCURRENCY))
 SCAN_TMP_ROOT = os.environ.get("GRYPE_TMP_ROOT", tempfile.gettempdir())
 
 # Anything older than this was left by a run that is certainly over.
-STALE_TMP_AGE = max(2 * SCAN_TIMEOUT, 3600)
+# Outlasts the longest scan a request may ask for, or the sweep would remove a
+# running scan's files.
+STALE_TMP_AGE = max(2 * SCAN_TIMEOUT, SCAN_TIMEOUT_MAX + 600, 3600)
 
 # The prefixes grype's own libraries use, plus ours.
 _TMP_PREFIXES = ("prov-scan-", "stereoscope-", "syft-cataloger-")
@@ -303,6 +310,16 @@ def _normalize(g: dict) -> dict:
     return {"findings": findings, "dbBuilt": built or ""}
 
 
+def _scan_timeout(request: Request) -> int:
+    """The time limit for this request's scan: the backend's, within bounds."""
+    raw = request.headers.get("x-scan-timeout", "")
+    try:
+        n = int(raw)
+    except ValueError:
+        return SCAN_TIMEOUT
+    return max(60, min(n, SCAN_TIMEOUT_MAX))
+
+
 @app.post("/scan")
 async def scan(request: Request):
     body = await request.body()
@@ -317,7 +334,7 @@ async def scan(request: Request):
         except Exception as e:  # noqa: BLE001 — any bad archive is a 400
             return JSONResponse({"error": f"bad archive: {e}"}, status_code=400)
         try:
-            proc = await _run_grype(["grype", f"dir:{root}", "-o", "json"], SCAN_TIMEOUT)
+            proc = await _run_grype(["grype", f"dir:{root}", "-o", "json"], _scan_timeout(request))
         except subprocess.TimeoutExpired:
             return JSONResponse({"error": "scan timed out"}, status_code=504)
         if proc.returncode != 0:
@@ -344,7 +361,7 @@ async def scan_sbom(request: Request):
         f.write(body)
         path = f.name
     try:
-        proc = await _run_grype(["grype", f"sbom:{path}", "-o", "json"], SCAN_TIMEOUT)
+        proc = await _run_grype(["grype", f"sbom:{path}", "-o", "json"], _scan_timeout(request))
     except subprocess.TimeoutExpired:
         return JSONResponse({"error": "scan timed out"}, status_code=504)
     finally:
@@ -435,7 +452,7 @@ async def scan_image(request: Request):
     try:
         try:
             proc = await _run_grype(["grype", f"registry:{ref}", "-o", "json",
-                                     "-o", f"cyclonedx-json={cdx_path}"], SCAN_TIMEOUT)
+                                     "-o", f"cyclonedx-json={cdx_path}"], _scan_timeout(request))
         except subprocess.TimeoutExpired:
             return JSONResponse({"error": "scan timed out"}, status_code=504)
         packages = None

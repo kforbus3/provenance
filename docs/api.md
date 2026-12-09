@@ -355,6 +355,9 @@ membership never flaps.
 | GET | `/api/v1/settings` | `System.Configure` |
 | GET | `/api/v1/settings/{key}` | `System.Configure` |
 | PUT | `/api/v1/settings/{key}` | `System.Configure` |
+| GET | `/api/v1/settings/runtime` | `System.Configure` |
+| PUT | `/api/v1/settings/runtime` | `System.Configure` |
+| POST | `/api/v1/settings/runtime/copy-from-environment` | `System.Configure` |
 
 Known setting keys (seeded): `password_policy`, `lockout_policy`,
 `session_policy`, `require_mfa`, `branding`, `assistant`. Additional keys written
@@ -362,6 +365,17 @@ on first use: `notifications`, `backup_policy`, `timezone`, `scan_policy`,
 `oidc`, `ldap`, `audit_forward`. Several of these have dedicated endpoints (e.g.
 notifications, backups, timezone, OIDC/LDAP config, audit forwarding) but are
 also readable/writable through this generic settings interface.
+
+The settings that used to be environment variables (session lengths, rate limits,
+scan and playbook time limits, the log collector, retention and more) are the
+exception: they live under `runtime:` keys, which the generic interface neither
+lists nor writes. Use `/settings/runtime`: `GET` returns every one with its value
+in effect, its source (`settings`, `environment` or `default`), its bounds and its
+default, never a secret's value; `PUT` takes `{"changes": {"<key>": "<value>"}}`,
+with `null` to remove a saved value, checks every change before writing any, and
+answers 400 with the reason for a refused one; `copy-from-environment` stores the
+values the environment sets and returns the variables copied. See the
+[admin guide](./admin-guide.md#settings-and-the-environment).
 
 ---
 

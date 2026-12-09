@@ -22,6 +22,20 @@ var ErrNotConfigured = errors.New("network scanning is not configured: set PROV_
 type sidecar struct {
 	url, token string
 	client     *http.Client
+	// timeout, when set, bounds each request instead of client's own timeout, and
+	// is read per request so a limit changed in Settings applies to the next scan.
+	timeout func() time.Duration
+}
+
+// httpClient is the client for one request.
+func (c *sidecar) httpClient() *http.Client {
+	if c.timeout != nil {
+		return &http.Client{Timeout: c.timeout()}
+	}
+	if c.client != nil {
+		return c.client
+	}
+	return http.DefaultClient
 }
 
 func (c *sidecar) do(ctx context.Context, method, path string, body io.Reader, contentType string,
@@ -43,7 +57,7 @@ func (c *sidecar) do(ctx context.Context, method, path string, body io.Reader, c
 		}
 	}
 	if client == nil {
-		client = c.client
+		client = c.httpClient()
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -129,7 +143,7 @@ func (c *sidecar) health(ctx context.Context) (*Health, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.client.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("network scanner unreachable: %w", err)
 	}

@@ -219,7 +219,7 @@ func (s *Service) storeExternally(ctx context.Context, name string, fields map[s
 	if err != nil {
 		return "", "", fmt.Errorf("external secrets manager: %w", err)
 	}
-	prefix := strings.Trim(s.cfg.ImagingSecretPrefix, "/")
+	prefix := strings.Trim(s.cfg.Live().ImagingSecretPrefix, "/")
 	ref := name
 	if prefix != "" {
 		ref = prefix + "/" + name

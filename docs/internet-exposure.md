@@ -38,11 +38,11 @@ Start from [`.env.production.example`](../.env.production.example). The essentia
 |---|---|
 | `PROV_ENV=production` | Production posture |
 | `PROV_PUBLIC_URL=https://provenance.example.com` | Must match the public URL; drives CORS, cookies, WebAuthn RPID |
-| `PROV_COOKIE_SECURE=true` | Auth cookies only sent over HTTPS |
+| `PROV_COOKIE_SECURE` | Auth cookies only sent over HTTPS — automatic when `PROV_PUBLIC_URL` is https |
 | `PROV_ALLOW_BOOTSTRAP=false` | Belt-and-braces; the wizard also self-seals once a user exists |
-| `PROV_REFRESH_TOKEN_TTL=168h` | Shorter refresh lifetime than the 30-day default |
-| `PROV_SESSION_IDLE_TTL` / `_ABSOLUTE_TTL` | Tighten idle/absolute caps |
-| `PROV_AUTH_RATE_LIMIT_PER_MIN` / `_BURST` | Per-IP throttle on auth endpoints |
+| Settings → Authentication: refresh token lifetime `168h` (`PROV_REFRESH_TOKEN_TTL`) | Shorter refresh lifetime than the 30-day default |
+| Settings → Authentication: idle sign-out / maximum session length (`PROV_SESSION_IDLE_TTL` / `_ABSOLUTE_TTL`) | Tighten idle/absolute caps |
+| Settings → Authentication: sign-in attempts per minute / burst (`PROV_AUTH_RATE_LIMIT_PER_MIN` / `_BURST`) | Per-IP throttle on auth endpoints |
 | `PROV_WEBAUTHN_RPID` / `_ORIGINS` | Required for passkeys to work on the public domain |
 
 Generate strong secrets: `openssl rand -hex 32` for `PROV_JWT_SECRET`,

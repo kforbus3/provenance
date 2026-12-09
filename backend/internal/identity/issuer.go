@@ -85,7 +85,7 @@ func (i *Issuer) issue(ctx context.Context, sessionID, hostID, userID uuid.UUID,
 	auditID := uuid.New()
 	fullKeyID := fmt.Sprintf("%s/%d", keyID, serial)
 
-	cert, err := i.ca.SignUserCertificate(sshPub, fullKeyID, principals, serial, i.cfg.UserCertTTL)
+	cert, err := i.ca.SignUserCertificate(sshPub, fullKeyID, principals, serial, i.cfg.Live().UserCertTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (i *Issuer) issue(ctx context.Context, sessionID, hostID, userID uuid.UUID,
 // principals selects the certificate principals (and thus which host account the
 // cert may log into); nil falls back to the default privileged principals.
 func (i *Issuer) EnsureHostCredential(ctx context.Context, sessionID, userID, hostID uuid.UUID, username, hostname string, principals []string) (uint64, error) {
-	if c, ok := i.vault.GetHost(sessionID, hostID); ok && time.Until(c.ExpiresAt) > i.cfg.CertRenewBefore {
+	if c, ok := i.vault.GetHost(sessionID, hostID); ok && time.Until(c.ExpiresAt) > i.cfg.Live().CertRenewBefore {
 		return c.Serial, nil
 	}
 	cred, err := i.IssueForHost(ctx, sessionID, userID, hostID, username, hostname, principals)
@@ -210,7 +210,7 @@ func (i *Issuer) DestroySession(ctx context.Context, sessionID uuid.UUID) {
 // RenewExpiring re-issues certificates that will expire within the renewal window
 // for sessions still holding live credentials, without disrupting active use.
 func (i *Issuer) RenewExpiring(ctx context.Context) {
-	cutoff := time.Now().Add(i.cfg.CertRenewBefore)
+	cutoff := time.Now().Add(i.cfg.Live().CertRenewBefore)
 	expiring, err := i.store.ExpiringCertificates(ctx, cutoff)
 	if err != nil {
 		i.log.Warn("scan expiring certs", "err", err)

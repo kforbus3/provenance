@@ -108,3 +108,16 @@ func TestRunnerDeadlineLandsBeforeTheBackendDeadline(t *testing.T) {
 		t.Fatalf("runner deadline %ds is not a usable budget", runnerSecs)
 	}
 }
+
+// A limit saved in Settings applies to the next run without a restart: the run
+// reads the value in effect, not the one the service was built with.
+func TestRunTimeoutFollowsSettings(t *testing.T) {
+	cfg := &config.Config{PlaybookTimeout: 30 * time.Minute}
+	s := &Service{cfg: cfg}
+	if errs := cfg.ApplyStored(map[string]string{"jobs.playbook_timeout": "3h"}); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if got := s.runTimeout(); got != 3*time.Hour {
+		t.Fatalf("runTimeout = %v, want the 3h saved in Settings", got)
+	}
+}

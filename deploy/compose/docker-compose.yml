@@ -61,16 +61,16 @@ services:
       # Aldgate, for the Logs page. Empty disables it: the page then says how to
       # point at a collector instead of reporting a fault.
       PROV_ALDGATE_URL: ${PROV_ALDGATE_URL:-}
-      PROV_ALDGATE_USER: ${PROV_ALDGATE_USER:-admin}
+      PROV_ALDGATE_USER: ${PROV_ALDGATE_USER:-}
       PROV_ALDGATE_PASSWORD: ${PROV_ALDGATE_PASSWORD:-}
       # Console tiers. The embedded log console runs as one of these, picked from
       # the viewer's Provenance role, so nobody is asked for a collector password
       # and no browser is sent one. Both come from the collector's own .env, where
       # its bootstrap generates them. Unset means the console falls back to asking
       # for a password, which is what it did before this existed.
-      PROV_ALDGATE_CONSOLE_VIEWER_USER: ${PROV_ALDGATE_CONSOLE_VIEWER_USER:-prov_viewer}
+      PROV_ALDGATE_CONSOLE_VIEWER_USER: ${PROV_ALDGATE_CONSOLE_VIEWER_USER:-}
       PROV_ALDGATE_CONSOLE_VIEWER_PASSWORD: ${PROV_ALDGATE_CONSOLE_VIEWER_PASSWORD:-}
-      PROV_ALDGATE_CONSOLE_ADMIN_USER: ${PROV_ALDGATE_CONSOLE_ADMIN_USER:-prov_admin}
+      PROV_ALDGATE_CONSOLE_ADMIN_USER: ${PROV_ALDGATE_CONSOLE_ADMIN_USER:-}
       PROV_ALDGATE_CONSOLE_ADMIN_PASSWORD: ${PROV_ALDGATE_CONSOLE_ADMIN_PASSWORD:-}
       PROV_ENV: ${PROV_ENV:-${FLEET_ENV:-development}}
       # Applying migrations at startup. Off when the serving role is deliberately not
@@ -178,7 +178,7 @@ services:
       PROV_HUB_JOIN_TOKEN: ${PROV_HUB_JOIN_TOKEN:-${FLEET_HUB_JOIN_TOKEN:-}}
       PROV_HUB_KEY_FINGERPRINT: ${PROV_HUB_KEY_FINGERPRINT:-${FLEET_HUB_KEY_FINGERPRINT:-}}
       PROV_FEDERATION_TRANSPORT: ${PROV_FEDERATION_TRANSPORT:-${FLEET_FEDERATION_TRANSPORT:-}}
-      PROV_COOKIE_SECURE: ${PROV_COOKIE_SECURE:-${FLEET_COOKIE_SECURE:-false}}
+      PROV_COOKIE_SECURE: ${PROV_COOKIE_SECURE:-${FLEET_COOKIE_SECURE:-}}
       PROV_JUMP_HOST: ${PROV_JUMP_HOST:-${FLEET_JUMP_HOST:-jumphost:22}}
       PROV_JUMP_USER: ${PROV_JUMP_USER:-${FLEET_JUMP_USER:-prov}}
       PROV_JUMP_KNOWN_HOSTS: ${PROV_JUMP_KNOWN_HOSTS:-${FLEET_JUMP_KNOWN_HOSTS:-}}
@@ -204,8 +204,8 @@ services:
       PROV_MONITOR_CONCURRENCY: ${PROV_MONITOR_CONCURRENCY:-${FLEET_MONITOR_CONCURRENCY:-}}
       PROV_SCAN_DIR: /var/lib/prov/scans
       PROV_SCAN_TIMEOUT: ${PROV_SCAN_TIMEOUT:-${FLEET_SCAN_TIMEOUT:-60m}}
-      PROV_PLAYBOOK_TIMEOUT: ${PROV_PLAYBOOK_TIMEOUT:-${FLEET_PLAYBOOK_TIMEOUT:-30m}}
-      PROV_VAULT_ROTATION_CHECK: ${PROV_VAULT_ROTATION_CHECK:-${FLEET_VAULT_ROTATION_CHECK:-30m}}
+      PROV_PLAYBOOK_TIMEOUT: ${PROV_PLAYBOOK_TIMEOUT:-${FLEET_PLAYBOOK_TIMEOUT:-}}
+      PROV_VAULT_ROTATION_CHECK: ${PROV_VAULT_ROTATION_CHECK:-${FLEET_VAULT_ROTATION_CHECK:-}}
       PROV_SCAP_CONTENT_DIR: /var/lib/prov/scap-content
       PROV_SCAP_CONTENT_VERSION: ${PROV_SCAP_CONTENT_VERSION:-${FLEET_SCAP_CONTENT_VERSION:-}}
       PROV_ANSIBLE_RUNNER_URL: ${PROV_ANSIBLE_RUNNER_URL:-${FLEET_ANSIBLE_RUNNER_URL:-http://ansible-runner:8000}}
@@ -248,7 +248,7 @@ services:
       PROV_CONTROL_URL: ${PROV_CONTROL_URL:-${FLEET_CONTROL_URL:-}}
       # How often a machine's agent checks in. Sent in every reply, so changing
       # it re-paces the whole fleet without touching a machine.
-      PROV_AGENT_INTERVAL: ${PROV_AGENT_INTERVAL:-${FLEET_AGENT_INTERVAL:-300}}
+      PROV_AGENT_INTERVAL: ${PROV_AGENT_INTERVAL:-${FLEET_AGENT_INTERVAL:-}}
       # Optional shared secret an agent must present to check in. Off by
       # default: the first heartbeat arrives from a machine that has just been
       # imaged and holds no credential. Set it when the control plane is
@@ -258,8 +258,8 @@ services:
       PROV_AGENT_TOKEN: ${PROV_AGENT_TOKEN:-${FLEET_AGENT_TOKEN:-}}
       # Whether machines a live rollout is waiting on are asked to check in now
       # rather than on their own timer. Off, rollouts still work, only slower.
-      PROV_IMAGING_NUDGE: ${PROV_IMAGING_NUDGE:-${FLEET_IMAGING_NUDGE:-true}}
-      PROV_MAX_UPLOAD_BYTES: ${PROV_MAX_UPLOAD_BYTES:-${FLEET_MAX_UPLOAD_BYTES:-5368709120}}
+      PROV_IMAGING_NUDGE: ${PROV_IMAGING_NUDGE:-${FLEET_IMAGING_NUDGE:-}}
+      PROV_MAX_UPLOAD_BYTES: ${PROV_MAX_UPLOAD_BYTES:-${FLEET_MAX_UPLOAD_BYTES:-}}
       # WireGuard overlay — managed-host enrollment uses these. Empty falls back
       # to the binary's defaults (see .env.example). PROV_WG_JUMP_ENDPOINT MUST
       # be set to a public/LAN address managed hosts can dial; PROV_WG_INTERFACE
@@ -557,6 +557,10 @@ services:
       # several minutes. Default 20m to match the backend's PROV_VULN_SCAN_TIMEOUT so
       # the scanner never gives up before the backend would. Raise if a host still 504s.
       GRYPE_SCAN_TIMEOUT: ${GRYPE_SCAN_TIMEOUT:-1200}
+      # Ceiling on the per-scan limit the backend sends (Settings → Infrastructure →
+      # Vulnerability scan time limit). GRYPE_SCAN_TIMEOUT applies only to a request
+      # that sends none.
+      GRYPE_SCAN_TIMEOUT_MAX: ${GRYPE_SCAN_TIMEOUT_MAX:-21600}
       # Wall-clock cap (seconds) for a grype DB update/import (the ~1 GB vuln DB).
       GRYPE_DB_TIMEOUT: ${GRYPE_DB_TIMEOUT:-900}
       # Go soft memory limit handed to each grype process (GOMEMLIMIT syntax, e.g.

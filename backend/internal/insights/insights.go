@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kforbus3/provenance/backend/internal/logsbroker"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/store"
 )
@@ -86,7 +87,11 @@ type Service struct {
 	store           *store.Store
 	log             *slog.Logger
 	metricRetention time.Duration // 0 = history disabled → runway projection skipped
-	logs            logRates      // nil = no log collector configured → no log insights
+	// retentionFn, when set, is read instead of metricRetention, so a retention
+	// changed in Settings applies without a restart.
+	retentionFn func() time.Duration
+	logs        logRates // nil = no log collector configured → no log insights
+	logsFn      func() *logsbroker.Client
 }
 
 func New(st *store.Store, log *slog.Logger, metricRetention time.Duration) *Service {
@@ -211,7 +216,7 @@ func (s *Service) compute(ctx context.Context, hosts []models.Host, isSuperAdmin
 	}
 
 	// Disk-runway projection for at-risk hosts (bounded), only when history exists.
-	if s.metricRetention > 0 && len(runwayCandidates) > 0 {
+	if s.retention() > 0 && len(runwayCandidates) > 0 {
 		// Analyze the lowest-disk hosts first, capped, so this stays cheap.
 		sort.Slice(runwayCandidates, func(a, b int) bool {
 			return runwayCandidates[a].freePct < runwayCandidates[b].freePct
@@ -246,8 +251,8 @@ func (s *Service) compute(ctx context.Context, hosts []models.Host, isSuperAdmin
 	// Hosts whose error logging has jumped above their own baseline. Last, because
 	// this is the only source that leaves the database, and a collector that is slow
 	// or down must cost the dashboard nothing but these cards.
-	if includeLogs && s.logs != nil {
-		out = append(out, s.logInsights(ctx, hosts, isSuperAdmin)...)
+	if src := s.logSource(); includeLogs && src != nil {
+		out = append(out, s.logInsights(ctx, src, hosts, isSuperAdmin)...)
 	}
 
 	sort.SliceStable(out, func(a, b int) bool {
@@ -370,4 +375,15 @@ func overlayDownDetail(overlayName, addr string) string {
 		return fmt.Sprintf("The WireGuard tunnel (%s) is down; Provenance is reaching this host over its direct address. "+
 			"Check the WireGuard service on the host and the peer entry on the jump host.", addr)
 	}
+}
+
+// SetMetricRetentionFunc makes the service read the metric-history retention from
+// f each time, instead of the value New was given.
+func (s *Service) SetMetricRetentionFunc(f func() time.Duration) { s.retentionFn = f }
+
+func (s *Service) retention() time.Duration {
+	if s.retentionFn != nil {
+		return s.retentionFn()
+	}
+	return s.metricRetention
 }

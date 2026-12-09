@@ -327,7 +327,7 @@ func parsePruneRemove(out string, rep *pruneReport) {
 // SetPruneOldImages turns on removing old image versions after a verified
 // rollout (PROV_ROLLOUT_PRUNE_OLD_IMAGES, on by default). Off unless set, so an
 // engine built in a test does nothing a test did not ask for.
-func (e *Engine) SetPruneOldImages(on bool) { e.pruneOld = on }
+func (e *Engine) SetPruneOldImages(on bool) { e.pruneOld.Store(on) }
 
 // pruneOldImages removes the other tags of every repository that landed on this
 // host, keeping what the rules at the top of this file keep. It never returns an

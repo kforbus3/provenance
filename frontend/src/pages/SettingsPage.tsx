@@ -16,6 +16,7 @@ import { UpdatesCard } from "./settings/UpdatesCard";
 import { SupportBundleCard } from "./settings/SupportBundleCard";
 import { AptMirrorsCard } from "./settings/AptMirrorsCard";
 import { OffsiteBackupCard } from "./settings/OffsiteBackupCard";
+import { EnvironmentSettingsCard, RuntimeSettingsCard } from "./settings/RuntimeSettingsCard";
 import {
   getNotifications, listEventTypes, saveNotifications, testNotification,
   type NotificationConfig,
@@ -115,6 +116,10 @@ export function SettingsPage() {
           {tab === 1 && (
             <>
               <SessionPolicyCard current={settings["session_policy"]} />
+              <RuntimeSettingsCard group="auth.sessions" title="Sessions and sign-in limits"
+                intro="How long sign-ins last, and how hard one address may hit the API or the sign-in page." />
+              <RuntimeSettingsCard group="auth.certificates" title="SSH certificates"
+                intro="The short-lived certificates issued for terminal and file sessions, and when to rotate the CA that signs them." />
               <SSOCard />
               <SAMLCard />
               <LDAPCard />
@@ -130,6 +135,10 @@ export function SettingsPage() {
               <ReportScheduleCard />
               <ITSMCard />
               <AuditForwardingCard />
+              <RuntimeSettingsCard group="integrations.aldgate" title="Log collector (Aldgate)"
+                intro="Where the Logs page, the log console and the error-rate insight read logs from." />
+              <RuntimeSettingsCard group="integrations.msrc" title="Microsoft security updates"
+                intro="The MSRC data the Windows vulnerability check uses." />
             </>
           )}
           {tab === 3 && (
@@ -140,6 +149,12 @@ export function SettingsPage() {
               <ScanCard current={settings["scan_policy"]} />
               <ScriptCard current={settings["scripts"]} />
               <AptMirrorsCard />
+              <RuntimeSettingsCard group="infrastructure.monitoring" title="Monitoring"
+                intro="The health-check sweep, offline detection and metric history." />
+              <RuntimeSettingsCard group="infrastructure.jobs" title="Jobs and scans"
+                intro="Time limits and rates for playbooks, vulnerability and network scans, file uploads and vault rotation." />
+              <RuntimeSettingsCard group="infrastructure.containers" title="Containers and the control plane" />
+              <RuntimeSettingsCard group="infrastructure.imaging" title="Imaging agents" />
             </>
           )}
           {tab === 4 && (
@@ -148,6 +163,10 @@ export function SettingsPage() {
               <SupportBundleCard />
               <BackupCard />
               <OffsiteBackupCard />
+              <RuntimeSettingsCard group="maintenance.retention" title="History retention" />
+              <RuntimeSettingsCard group="maintenance.updates" title="Update channel" />
+              <RuntimeSettingsCard group="maintenance.diagnostics" title="Diagnostics" />
+              <EnvironmentSettingsCard />
               <Typography variant="h6" sx={{ mt: 1 }}>Advanced — raw settings</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                 Direct view of the underlying settings store. Prefer the forms above; edit the raw
