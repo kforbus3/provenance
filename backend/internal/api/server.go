@@ -33,6 +33,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/alerts"
 	"github.com/kforbus3/provenance/backend/internal/app"
 	"github.com/kforbus3/provenance/backend/internal/approvals"
+	"github.com/kforbus3/provenance/backend/internal/aptmirror"
 	"github.com/kforbus3/provenance/backend/internal/assistant"
 	"github.com/kforbus3/provenance/backend/internal/auditapi"
 	"github.com/kforbus3/provenance/backend/internal/auditfwd"
@@ -153,6 +154,7 @@ type Server struct {
 	auditFwd     *auditfwd.Forwarder
 	insights     *insights.Service
 	alerts       *alerts.Evaluator
+	aptMirror    *aptmirror.Checker
 	digest       *digest.Service
 	reportSched  *reportsched.Service
 	rotator      *credvault.Rotator
@@ -310,10 +312,12 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.digest = digest.New(st, s.insights, s.Notify, log)
 	// States worth an alert (a disk filling, a container crash-looping), announced
 	// when they start, escalate or clear rather than on every look. See package alerts.
+	s.aptMirror = aptmirror.New(st, log)
 	s.alerts = alerts.New(st, s.Notify, log, alerts.DefaultPolicy,
 		alerts.DiskSource(s.insights, st),
 		alerts.ContainerSource(st, st),
 		alerts.RebootSource(st),
+		alerts.AptMirrorSource(st),
 	)
 	s.reportSched = reportsched.New(st, s.Notify, log)
 	s.rotator = credvault.NewRotator(st, gateway, cfg, log, s.Notify)
@@ -442,6 +446,7 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	go s.alerts.Run(ctx, s.isLeader, 5*time.Minute, 10*time.Minute, func(err error) {
 		s.Jobs.Record("alert-evaluation", err)
 	})
+	go s.aptMirror.Run(ctx, s.isLeader, func(err error) { s.Jobs.Record("apt-mirror-check", err) })
 	go monitor.New(s.Store, s.Cfg, s.Log, s.Gateway, s.Issuer, s.Hub, s.Jobs, s.Notify).Run(ctx, s.isLeader)
 	// Only the leader nudges: in a multi-instance deployment every other
 	// instance doing it would give each host N simultaneous connections
@@ -1420,6 +1425,8 @@ func (s *Server) registerRoutes(r chi.Router) {
 	// Which pending updates fix which findings, and installing them through the
 	// command runner above.
 	vulnfix.Mount(r, deps, s.commandSvc, s.vulnScan)
+	// Whether the package mirrors the hosts install from keep up with upstream.
+	aptmirror.Mount(r, deps, s.aptMirror)
 	imaging.Mount(r, deps, s.imagingSvc)
 
 	notify.Mount(r, s.Auth, s.Notify)

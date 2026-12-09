@@ -854,6 +854,16 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 		}
 	}
 
+	// Which package indexes apt reads, for the mirror-freshness check. Own cadence
+	// and narrow write, like the reboot check above.
+	if aptSourcesStale(h.Inventory) {
+		if src, ok := collectAptSources(conn); ok {
+			if err := m.store.UpdateHostAptSources(ctx, h.ID, src, time.Now()); err != nil {
+				m.log.Debug("monitor: recording apt sources", "host", h.Hostname, "err", err)
+			}
+		}
+	}
+
 	// Resource metrics (disk/memory/load/network) change continuously, so collect
 	// them every probe. CPU count (for load-per-core) comes from inventory.
 	cpu := 0

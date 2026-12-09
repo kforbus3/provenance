@@ -390,3 +390,33 @@ func TestARebootAlertWaitsAWeekAndRespectsMaintenance(t *testing.T) {
 		t.Fatalf("suppressed = %v", rep.Suppressed)
 	}
 }
+
+func TestAMirrorAlertWaitsOutANormalSync(t *testing.T) {
+	now := time.Now()
+	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	behind := []store.AptBehind{{Package: "openssl", Mirror: "3.5.1-1", Upstream: "3.5.4-1"}}
+	list := []store.AptMirrorCheck{
+		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie-security", Outdated: 1, Behind: behind, BehindSince: ago(2 * time.Hour)},
+		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie-updates", Outdated: 1, Behind: behind, BehindSince: ago(31 * time.Hour)},
+		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie", Outdated: 4, Behind: behind, BehindSince: ago(80 * time.Hour)},
+		{MirrorURI: "http://other.lan/", Suite: "bookworm-security", Error: "mirror: GET …: 502", ErrorSince: ago(13 * time.Hour)},
+		{MirrorURI: "http://other.lan/", Suite: "bookworm", Error: "mirror: timeout", ErrorSince: ago(time.Hour)},
+	}
+	got := map[string]Condition{}
+	for _, c := range aptMirrorReport(now, list).Conditions {
+		got[c.Subject] = c
+	}
+	if len(got) != 3 {
+		t.Fatalf("conditions = %+v", got)
+	}
+	if c := got["http://repo.homenet.com/|trixie-updates"]; c.Level != LevelWarning ||
+		c.Title != "repo.homenet.com trixie-updates: mirror behind upstream" || !strings.Contains(c.Body, "openssl 3.5.1-1 < 3.5.4-1") {
+		t.Errorf("31h behind: %+v", c)
+	}
+	if c := got["http://repo.homenet.com/|trixie"]; c.Level != LevelCritical || !strings.Contains(c.Body, "and 3 more") {
+		t.Errorf("80h behind: %+v", c)
+	}
+	if c := got["http://other.lan/|bookworm-security"]; c.Level != LevelWarning || !strings.Contains(c.Title, "check failing") {
+		t.Errorf("failing 13h: %+v", c)
+	}
+}

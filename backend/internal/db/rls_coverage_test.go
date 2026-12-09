@@ -81,6 +81,9 @@ var rlsGlobalAllowlist = map[string]string{
 	// --- per-user (not per-tenant) ---
 	"user_preferences": "per-user UI prefs keyed by user_id, always scoped to the authenticated user; carries no tenant_id by design (0055).",
 
+	// --- apt mirror freshness (0123) ---
+	"apt_mirror_checks": "the comparison of a package mirror's indexes with the official archive, keyed by mirror URL and suite. It describes shared infrastructure -- a LAN mirror every host installs from -- and public package data, not any tenant's: the same mirror is equally stale for everyone who reads it, and per-tenant copies would download the same indexes once per tenant (0123).",
+
 	// --- condition alerting (0121) ---
 	"alert_states": "the condition-alert evaluator's memory of which states it has already notified about (a disk nearly full, a container in a restart loop). Global because what it guards is global: notification routing and channels live in the instance-wide settings row, and the evaluator runs as a cross-tenant background sweep. Rows hold a host_id and a one-line summary, are reachable through no API, and cascade away with their host (0121).",
 	// NOTE: assistant_feedback (0069) was the gap this guard first surfaced; it is now

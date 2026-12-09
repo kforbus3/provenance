@@ -14,6 +14,7 @@ import { assistantModels, assistantStatus, getActionPolicy, saveActionPolicy } f
 import { downloadBackup } from "../api/system";
 import { UpdatesCard } from "./settings/UpdatesCard";
 import { SupportBundleCard } from "./settings/SupportBundleCard";
+import { AptMirrorsCard } from "./settings/AptMirrorsCard";
 import {
   getNotifications, listEventTypes, saveNotifications, testNotification,
   type NotificationConfig,
@@ -137,6 +138,7 @@ export function SettingsPage() {
               <WGSettingsCard current={settings["wireguard"]} />
               <ScanCard current={settings["scan_policy"]} />
               <ScriptCard current={settings["scripts"]} />
+              <AptMirrorsCard />
             </>
           )}
           {tab === 4 && (

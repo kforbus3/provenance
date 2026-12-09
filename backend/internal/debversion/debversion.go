@@ -1,11 +1,12 @@
-package vulnfix
+// Package debversion compares Debian package versions the way dpkg does.
+package debversion
 
 import (
 	"strconv"
 	"strings"
 )
 
-// debCompare compares two Debian package versions the way dpkg does
+// Compare compares two Debian package versions the way dpkg does
 // (epoch:upstream-revision, with '~' sorting before everything, even the end of
 // the string). It returns <0, 0 or >0.
 //
@@ -14,7 +15,7 @@ import (
 // is still older than the fixed version -- a mirror a day behind, or a point
 // release that predates the advisory -- and calling that "fixed by updating"
 // sends someone to patch a host that will still be vulnerable afterwards.
-func debCompare(a, b string) int {
+func Compare(a, b string) int {
 	ae, au, ar := splitDeb(a)
 	be, bu, br := splitDeb(b)
 	if ae != be {
@@ -103,3 +104,6 @@ func verrevcmp(a, b string) int {
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// IsDigit reports whether c is an ASCII digit.
+func IsDigit(c byte) bool { return isDigit(c) }

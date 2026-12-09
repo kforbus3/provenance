@@ -112,6 +112,8 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"ListAlertStates", func() error { _, err := s.ListAlertStates(ctx); return err }},
 		{"DeleteAlertState", func() error { return s.DeleteAlertState(ctx, "disk:"+id.String()) }},
 		{"MarkInventoryStale", func() error { _ = s.MarkInventoryStale(ctx, id); return nil }},
+		{"AptSourcesInUse", func() error { _, err := s.AptSourcesInUse(ctx); return err }},
+		{"ListAptMirrorChecks", func() error { _, err := s.ListAptMirrorChecks(ctx); return err }},
 		{"QueryHostsForAssistantReboot", func() error {
 			yes := true
 			_, err := s.QueryHostsForAssistant(ctx, HostQuery{RebootRequired: &yes, IsSuperAdmin: true})

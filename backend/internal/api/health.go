@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kforbus3/provenance/backend/internal/aptmirror"
 	"github.com/kforbus3/provenance/backend/internal/httpx"
 )
 
@@ -87,6 +88,17 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
 		add("Backups", "warn", "scheduled but none produced yet")
 	default:
 		add("Backups", "warn", "no backups yet — enable scheduled backups in Settings")
+	}
+
+	// Package mirrors the fleet installs from, against the official archive. A
+	// stale mirror makes every host's pending-update count wrong in the same
+	// direction -- toward "nothing to do" -- so it belongs with the subsystems.
+	if checks, err := s.Store.ListAptMirrorChecks(ctx); err == nil {
+		for _, c := range checks {
+			lv, detail := aptmirror.Status(time.Now(), c)
+			st := map[string]string{"ok": "ok", "warning": "warn", "critical": "error"}[lv]
+			add("Apt mirror "+c.Suite, st, detail)
+		}
 	}
 
 	// Background jobs (monitor, renewal, reaper, retention, KRL, etc.)

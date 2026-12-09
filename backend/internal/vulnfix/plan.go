@@ -32,6 +32,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kforbus3/provenance/backend/internal/debversion"
 	"github.com/kforbus3/provenance/backend/internal/hostexec"
 	"github.com/kforbus3/provenance/backend/internal/models"
 )
@@ -144,7 +145,7 @@ func kernelImageUpdate(pending []models.PendingUpdate) *models.PendingUpdate {
 
 func isMeta(n string) bool {
 	rest := strings.TrimPrefix(n, "linux-image-")
-	return rest != n && (rest == "" || !isDigit(rest[0]))
+	return rest != n && (rest == "" || !debversion.IsDigit(rest[0]))
 }
 
 // headersFor returns the pending headers package matching a Debian kernel image
@@ -188,7 +189,7 @@ func Build(scan models.VulnScan, host *models.Host, findings []models.VulnFindin
 		if p.PackageManager != "apt" || fixed == "" || u.NewVersion == "" {
 			return true // no comparable versions: presence is the best evidence there is
 		}
-		return debCompare(u.NewVersion, fixed) >= 0
+		return debversion.Compare(u.NewVersion, fixed) >= 0
 	}
 
 	const (

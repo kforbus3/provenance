@@ -493,6 +493,21 @@ type HostInventory struct {
 	// (the one running). Empty when the host has no /boot kernels (a container).
 	NewestKernel    string     `json:"newestKernel,omitempty"`
 	RebootCheckedAt *time.Time `json:"rebootCheckedAt,omitempty"`
+
+	// AptSources are the repositories the host's apt actually reads, one entry per
+	// index (uri, suite, component, architecture), from `apt-get indextargets`.
+	// Nil = not collected; empty = collected, and the host has no apt. They tell
+	// the mirror-freshness check which mirrors and suites the fleet depends on.
+	AptSources          []AptSource `json:"aptSources,omitempty"`
+	AptSourcesCheckedAt *time.Time  `json:"aptSourcesCheckedAt,omitempty"`
+}
+
+// AptSource is one package index a host's apt reads.
+type AptSource struct {
+	URI       string `json:"uri"`
+	Suite     string `json:"suite"`
+	Component string `json:"component"`
+	Arch      string `json:"arch"`
 }
 
 // NetworkMount is one filesystem this host mounts from another machine.
