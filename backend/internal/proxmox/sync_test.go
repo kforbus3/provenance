@@ -230,8 +230,8 @@ func TestASyncReadsGuestsFilesystemsBackupsAndOrphans(t *testing.T) {
 	}
 	want := map[string]string{
 		"nas_backup_10g:backup/vzdump-qemu-100-2026_09_13-01_00_10.vma.zst": "backup",
-		"nas_vm_storage:102/vm-102-disk-0.raw":                             "detached",
-		"nas_vm_storage:118/vm-118-disk-0.raw":                             "disk",
+		"nas_vm_storage:102/vm-102-disk-0.raw":                              "detached",
+		"nas_vm_storage:118/vm-118-disk-0.raw":                              "disk",
 	}
 	if len(kinds) != len(want) {
 		t.Fatalf("orphans = %v, want %v", kinds, want)
