@@ -47,9 +47,9 @@ type Settings struct {
 	TokenID     string `json:"tokenId"`
 	TokenSecret string `json:"tokenSecret,omitempty"` // input only
 	SecretEnc   string `json:"secretEnc,omitempty"`
-	// Fingerprint pins the node's TLS certificate (SHA-256), for the self-signed
-	// certificate a Proxmox node ships with. Empty uses the system roots.
-	Fingerprint string `json:"fingerprint,omitempty"`
+	// CACert is the cluster CA the node's certificate is issued by
+	// (/etc/pve/pve-root-ca.pem), PEM. Empty uses the system roots.
+	CACert string `json:"caCert,omitempty"`
 }
 
 // Filesystem is one mounted filesystem the guest agent reported.
@@ -155,7 +155,7 @@ type Syncer struct {
 func New(st Store, sealer []byte, log *slog.Logger) *Syncer {
 	return &Syncer{store: st, sealer: sealer, log: log, now: time.Now,
 		dial: func(s Settings, secret string) (*client, error) {
-			return newClient(s.APIURL, s.TokenID, secret, s.Fingerprint, 30*time.Second)
+			return newClient(s.APIURL, s.TokenID, secret, s.CACert, 30*time.Second)
 		}}
 }
 
@@ -183,9 +183,9 @@ func (s *Syncer) SaveSettings(ctx context.Context, in Settings) (Settings, error
 		in.SecretEnc = cur.SecretEnc
 	}
 	in.TokenSecret = ""
-	in.Fingerprint = strings.TrimSpace(in.Fingerprint)
+	in.CACert = strings.TrimSpace(in.CACert)
 	if in.Enabled {
-		if _, err := newClient(in.APIURL, in.TokenID, "x", in.Fingerprint, time.Second); err != nil {
+		if _, err := newClient(in.APIURL, in.TokenID, "x", in.CACert, time.Second); err != nil {
 			return Settings{}, err
 		}
 		if in.SecretEnc == "" {

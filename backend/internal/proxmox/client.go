@@ -2,9 +2,8 @@ package proxmox
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,16 +23,12 @@ type client struct {
 	httpc *http.Client
 }
 
-// normaliseFingerprint turns "A1:B6:…" or "a1b6…" into lowercase hex.
-func normaliseFingerprint(fp string) string {
-	return strings.ToLower(strings.NewReplacer(":", "", " ", "").Replace(strings.TrimSpace(fp)))
-}
-
-// newClient builds a client. A Proxmox node serves a self-signed certificate by
-// default, so a pinned SHA-256 fingerprint is accepted in place of a CA chain:
-// the connection is then trusted only if the leaf certificate is exactly that
-// one -- stricter than a CA, not looser. Without a pin the system roots apply.
-func newClient(apiURL, tokenID, secret, fingerprint string, timeout time.Duration) (*client, error) {
+// newClient builds a client. A Proxmox node's certificate is issued by its
+// cluster's own CA (/etc/pve/pve-root-ca.pem), which no system trusts; given
+// that CA, the connection is verified normally -- chain and host name -- and
+// trusts nothing else. Without it the system roots apply (a node with a
+// certificate from a public CA, or behind a proxy that has one).
+func newClient(apiURL, tokenID, secret, caPEM string, timeout time.Duration) (*client, error) {
 	u, err := url.Parse(strings.TrimSpace(apiURL))
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, fmt.Errorf("the API URL must be https://host:8006")
@@ -42,21 +37,12 @@ func newClient(apiURL, tokenID, secret, fingerprint string, timeout time.Duratio
 		return nil, fmt.Errorf("the token ID looks like user@realm!name")
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if pin := normaliseFingerprint(fingerprint); pin != "" {
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // replaced by the exact-certificate pin below
-		// VerifyConnection, not VerifyPeerCertificate: it runs on every
-		// connection, including a resumed session, which VerifyPeerCertificate
-		// does not see -- a resumed session would otherwise skip the pin.
-		tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return fmt.Errorf("the server presented no certificate")
-			}
-			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-			if got := hex.EncodeToString(sum[:]); got != pin {
-				return fmt.Errorf("the server's certificate fingerprint %s does not match the pinned one", got)
-			}
-			return nil
+	if strings.TrimSpace(caPEM) != "" {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM([]byte(caPEM)) {
+			return nil, fmt.Errorf("the CA certificate is not PEM (paste the contents of /etc/pve/pve-root-ca.pem)")
 		}
+		tlsCfg.RootCAs = pool
 	}
 	tr := &http.Transport{
 		TLSClientConfig:     tlsCfg,
@@ -111,35 +97,4 @@ func (c *client) get(ctx context.Context, path string, out any) error {
 		return nil
 	}
 	return json.Unmarshal(env.Data, out)
-}
-
-// FetchFingerprint connects to apiURL without verifying it and returns the SHA-256
-// fingerprint of the certificate it presents, so an operator can compare it with
-// `pvenode cert info` on the node before pinning it. Nothing is trusted here.
-func FetchFingerprint(ctx context.Context, apiURL string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(apiURL))
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return "", fmt.Errorf("the API URL must be https://host:8006")
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "8006")
-	}
-	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second},
-		Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}} //nolint:gosec // read-only probe; the result is shown to a person to confirm
-	conn, err := d.DialContext(ctx, "tcp", host)
-	if err != nil {
-		return "", err
-	}
-	defer conn.Close()
-	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return "", fmt.Errorf("the server presented no certificate")
-	}
-	sum := sha256.Sum256(certs[0].Raw)
-	parts := make([]string, len(sum))
-	for i, b := range sum {
-		parts[i] = fmt.Sprintf("%02X", b)
-	}
-	return strings.Join(parts, ":"), nil
 }

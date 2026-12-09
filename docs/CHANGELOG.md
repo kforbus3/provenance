@@ -93,8 +93,8 @@ schema migrations apply automatically on startup; deploy notes call out anything
   raises `host.disk`.
 - **`proxmox.backup_overdue`** when a guest in a backup job has no recent backup, and
   **`proxmox.unreachable`** when syncing has failed for an hour. System → Health shows the sync.
-- The token secret is stored sealed and is write-only; a self-signed node certificate is pinned
-  by SHA-256 (fetched for the operator to confirm against `pvenode cert info`).
+- The token secret is stored sealed and is write-only; the node's certificate is verified against
+  the cluster CA (`/etc/pve/pve-root-ca.pem`), host name included — verification is never skipped.
 
 ### Security updates
 

@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // enrolled host, and nothing else could see inside it. The hypervisor can.
 
 vi.mock("../api/proxmox", () => ({
-  getProxmox: vi.fn(), saveProxmoxSettings: vi.fn(), fetchProxmoxFingerprint: vi.fn(), syncProxmox: vi.fn(),
+  getProxmox: vi.fn(), saveProxmoxSettings: vi.fn(), syncProxmox: vi.fn(),
 }));
 import { getProxmox } from "../api/proxmox";
 import { ProxmoxPage } from "./ProxmoxPage";

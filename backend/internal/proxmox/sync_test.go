@@ -2,12 +2,17 @@ package proxmox
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,9 +172,8 @@ func setup(t *testing.T) (*Syncer, *memStore, *fakePVE, *httptest.Server) {
 	}}
 	s := New(st, sealer, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.now = func() time.Time { return f.now }
-	sum := sha256.Sum256(srv.Certificate().Raw)
 	if _, err := s.SaveSettings(context.Background(), Settings{Enabled: true, APIURL: srv.URL,
-		TokenID: "provenance@pve!audit", TokenSecret: "s3cret", Fingerprint: hex.EncodeToString(sum[:])}); err != nil {
+		TokenID: "provenance@pve!audit", TokenSecret: "s3cret", CACert: certPEM(srv.Certificate().Raw)}); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 	return s, st, f, srv
@@ -246,24 +250,30 @@ func TestASyncReadsGuestsFilesystemsBackupsAndOrphans(t *testing.T) {
 	}
 }
 
-// A self-signed node certificate is trusted only when it is exactly the pinned one.
-func TestTheCertificatePinIsEnforced(t *testing.T) {
-	s, st, _, srv := setup(t)
-	set := s.LoadSettings(context.Background())
-	set.Fingerprint = strings.Repeat("ab", 32)
-	raw, _ := json.Marshal(set)
-	st.settings[SettingKey] = raw
-	err := s.Sync(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "does not match the pinned one") {
-		t.Fatalf("a wrong pin: err = %v", err)
-	}
-	fp, err := FetchFingerprint(context.Background(), srv.URL)
+// The node's certificate is verified against the cluster CA it was given -- and
+// only that CA: another one, even a valid one, is refused.
+func TestTheNodeCertificateIsVerifiedAgainstTheClusterCA(t *testing.T) {
+	s, st, _, _ := setup(t)
+	// httptest servers all share one built-in certificate, so make a real
+	// stranger: a freshly generated CA.
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Some Other CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true,
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(srv.Certificate().Raw)
-	if normaliseFingerprint(fp) != hex.EncodeToString(sum[:]) || !strings.Contains(fp, ":") {
-		t.Fatalf("fetched fingerprint %q", fp)
+	set := s.LoadSettings(context.Background())
+	set.CACert = certPEM(der)
+	raw, _ := json.Marshal(set)
+	st.settings[SettingKey] = raw
+	err = s.Sync(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("a certificate from another CA: err = %v", err)
+	}
+	if _, err := newClient("https://vhost:8006", "a@pve!b", "x", "not pem", time.Second); err == nil {
+		t.Fatal("a CA that is not PEM was accepted")
 	}
 }
 
@@ -309,7 +319,7 @@ func TestTheTokenSecretIsSealedAndWriteOnly(t *testing.T) {
 	}
 	// Editing without re-entering the secret keeps it.
 	if _, err := s.SaveSettings(context.Background(), Settings{Enabled: true, APIURL: srv.URL,
-		TokenID: "provenance@pve!audit", Fingerprint: set.Fingerprint}); err != nil {
+		TokenID: "provenance@pve!audit", CACert: set.CACert}); err != nil {
 		t.Fatal(err)
 	}
 	if s.LoadSettings(context.Background()).SecretEnc != set.SecretEnc {
@@ -325,7 +335,7 @@ func TestARefusedTokenSaysSo(t *testing.T) {
 	s, _, _, srv := setup(t)
 	set := s.LoadSettings(context.Background())
 	if _, err := s.SaveSettings(context.Background(), Settings{Enabled: true, APIURL: srv.URL,
-		TokenID: "provenance@pve!audit", TokenSecret: "wrong", Fingerprint: set.Fingerprint}); err != nil {
+		TokenID: "provenance@pve!audit", TokenSecret: "wrong", CACert: set.CACert}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Sync(context.Background()); err == nil || !strings.Contains(err.Error(), "refused (401)") {
@@ -352,4 +362,8 @@ func TestBackupIntervalReadsTheSchedule(t *testing.T) {
 		t.Error("a listed guest was not covered")
 	}
 	_ = fmt.Sprint()
+}
+
+func certPEM(der []byte) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }

@@ -5,8 +5,7 @@ import {
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  fetchProxmoxFingerprint, getProxmox, saveProxmoxSettings, syncProxmox,
-  type ProxmoxGuest, type ProxmoxSettings,
+  getProxmox, saveProxmoxSettings, syncProxmox, type ProxmoxGuest, type ProxmoxSettings,
 } from "../api/proxmox";
 import { formatDateTime } from "../lib/datetime";
 
@@ -73,12 +72,11 @@ function BackupCell({ g }: { g: ProxmoxGuest }) {
 
 function SetupCard({ settings, onSaved }: { settings: ProxmoxSettings; onSaved: () => void }) {
   const [draft, setDraft] = useState({ enabled: settings.enabled || !settings.apiUrl, apiUrl: settings.apiUrl,
-    tokenId: settings.tokenId, fingerprint: settings.fingerprint ?? "", tokenSecret: "" });
+    tokenId: settings.tokenId, caCert: settings.caCert ?? "", tokenSecret: "" });
   const save = useMutation({
     mutationFn: () => saveProxmoxSettings({ ...draft, tokenSecret: draft.tokenSecret || undefined }),
     onSuccess: () => { setDraft({ ...draft, tokenSecret: "" }); onSaved(); },
   });
-  const fp = useMutation({ mutationFn: () => fetchProxmoxFingerprint(draft.apiUrl) });
   const err = (e: unknown) => (e as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Failed.";
   return (
     <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
@@ -91,7 +89,7 @@ function SetupCard({ settings, onSaved }: { settings: ProxmoxSettings; onSaved: 
         {"pveum user add provenance@pve\n"}
         {"pveum acl modify / --users provenance@pve --roles PVEAuditor\n"}
         {"pveum user token add provenance@pve audit --privsep 0\n"}
-        {"pvenode cert info --output-format json | grep fingerprint   # to compare with the one fetched below"}
+        {"cat /etc/pve/pve-root-ca.pem   # paste below: the node's certificate is verified against it"}
       </Box>
       <Stack spacing={1.5}>
         <FormControlLabel control={<Switch checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />}
@@ -103,21 +101,10 @@ function SetupCard({ settings, onSaved }: { settings: ProxmoxSettings; onSaved: 
         <TextField size="small" label="Token secret" type="password" autoComplete="new-password" value={draft.tokenSecret}
           placeholder={settings.secretSet ? "saved — leave blank to keep it" : ""}
           onChange={(e) => setDraft({ ...draft, tokenSecret: e.target.value })} />
-        <Stack direction="row" spacing={1} alignItems="flex-start">
-          <TextField size="small" fullWidth label="Certificate fingerprint (SHA-256)" value={draft.fingerprint}
-            onChange={(e) => setDraft({ ...draft, fingerprint: e.target.value })}
-            helperText="Pins the node's self-signed certificate: only exactly this certificate is trusted. Blank uses the system's CAs." />
-          <Button variant="outlined" disabled={!draft.apiUrl || fp.isPending}
-            onClick={() => fp.mutate(undefined, { onSuccess: (v) => setDraft((d) => ({ ...d, fingerprint: v })) })}>
-            Fetch
-          </Button>
-        </Stack>
-        {fp.isSuccess && (
-          <Alert severity="info">
-            Fetched from the server. Compare it with <code>pvenode cert info</code> on the node before saving.
-          </Alert>
-        )}
-        {fp.isError && <Alert severity="error">{err(fp.error)}</Alert>}
+        <TextField size="small" multiline minRows={3} label="Cluster CA certificate (PEM)" value={draft.caCert}
+          placeholder={"-----BEGIN CERTIFICATE-----\n…"}
+          onChange={(e) => setDraft({ ...draft, caCert: e.target.value })}
+          helperText="The contents of /etc/pve/pve-root-ca.pem. The node's certificate is verified against it, host name included. Blank uses the system's CAs." />
         {save.isError && <Alert severity="error">{err(save.error)}</Alert>}
         <Box><Button variant="contained" disabled={save.isPending} onClick={() => save.mutate()}>Save</Button></Box>
       </Stack>

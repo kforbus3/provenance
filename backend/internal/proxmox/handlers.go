@@ -3,7 +3,6 @@ package proxmox
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,7 +21,6 @@ func Mount(r chi.Router, d *app.Deps, s *Syncer) {
 		pr.Use(d.Auth.RequireAuth)
 		pr.With(d.Auth.RequirePermission("System.Configure")).Get("/proxmox", h.status)
 		pr.With(d.Auth.RequirePermission("System.Configure")).Put("/proxmox/settings", h.save)
-		pr.With(d.Auth.RequirePermission("System.Configure")).Post("/proxmox/fingerprint", h.fingerprint)
 		pr.With(d.Auth.RequirePermission("System.Configure")).Post("/proxmox/sync", h.syncNow)
 	})
 }
@@ -33,16 +31,16 @@ type handler struct {
 }
 
 type settingsView struct {
-	Enabled     bool   `json:"enabled"`
-	APIURL      string `json:"apiUrl"`
-	TokenID     string `json:"tokenId"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	SecretSet   bool   `json:"secretSet"`
+	Enabled   bool   `json:"enabled"`
+	APIURL    string `json:"apiUrl"`
+	TokenID   string `json:"tokenId"`
+	CACert    string `json:"caCert,omitempty"` // a public certificate, safe to return
+	SecretSet bool   `json:"secretSet"`
 }
 
 func view(s Settings) settingsView {
 	return settingsView{Enabled: s.Enabled, APIURL: s.APIURL, TokenID: s.TokenID,
-		Fingerprint: s.Fingerprint, SecretSet: s.SecretEnc != ""}
+		CACert: s.CACert, SecretSet: s.SecretEnc != ""}
 }
 
 func (h *handler) status(w http.ResponseWriter, r *http.Request) {
@@ -74,33 +72,12 @@ func (h *handler) save(w http.ResponseWriter, r *http.Request) {
 		ActorID: &p.UserID, ActorName: p.Username, Action: "settings.proxmox",
 		TargetKind: "setting", TargetID: SettingKey,
 		Detail: map[string]any{"enabled": saved.Enabled, "apiUrl": saved.APIURL, "tokenId": saved.TokenID,
-			"secretChanged": in.TokenSecret != "", "pinned": saved.Fingerprint != ""},
+			"secretChanged": in.TokenSecret != "", "customCA": saved.CACert != ""},
 	})
 	if saved.Enabled {
 		h.kick(r)
 	}
 	httpx.WriteJSON(w, http.StatusOK, view(saved))
-}
-
-func (h *handler) fingerprint(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		APIURL string `json:"apiUrl"`
-	}
-	if !httpx.Decode(w, r, &in) {
-		return
-	}
-	if err := ssrf.ValidateURL(in.APIURL); err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, "API URL: "+err.Error())
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	fp, err := FetchFingerprint(ctx, in.APIURL)
-	if err != nil {
-		httpx.WriteError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"fingerprint": fp})
 }
 
 func (h *handler) syncNow(w http.ResponseWriter, r *http.Request) {

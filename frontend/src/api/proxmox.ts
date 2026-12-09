@@ -6,7 +6,8 @@ export interface ProxmoxSettings {
   enabled: boolean;
   apiUrl: string;
   tokenId: string;
-  fingerprint?: string;
+  // The cluster CA (/etc/pve/pve-root-ca.pem) the node's certificate is verified against.
+  caCert?: string;
   secretSet: boolean;
 }
 
@@ -60,15 +61,10 @@ export async function getProxmox(): Promise<{ settings: ProxmoxSettings; snapsho
 
 // tokenSecret is write-only: send it to set or replace the secret, omit it to keep the stored one.
 export async function saveProxmoxSettings(s: {
-  enabled: boolean; apiUrl: string; tokenId: string; fingerprint?: string; tokenSecret?: string;
+  enabled: boolean; apiUrl: string; tokenId: string; caCert?: string; tokenSecret?: string;
 }): Promise<ProxmoxSettings> {
   const { data } = await api.put<ProxmoxSettings>("/api/v1/proxmox/settings", s);
   return data;
-}
-
-export async function fetchProxmoxFingerprint(apiUrl: string): Promise<string> {
-  const { data } = await api.post<{ fingerprint: string }>("/api/v1/proxmox/fingerprint", { apiUrl });
-  return data.fingerprint;
 }
 
 export async function syncProxmox(): Promise<void> {

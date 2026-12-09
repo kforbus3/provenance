@@ -1008,7 +1008,6 @@ authenticates via a `token` query param so the browser can fetch it directly.
 | GET | `/api/v1/system/alerts` | `System.Configure` |
 | GET | `/api/v1/proxmox` | `System.Configure` |
 | PUT | `/api/v1/proxmox/settings` | `System.Configure` |
-| POST | `/api/v1/proxmox/fingerprint` | `System.Configure` |
 | POST | `/api/v1/proxmox/sync` | `System.Configure` |
 | GET | `/api/v1/system/apt-mirrors` | `System.Configure` |
 | PUT | `/api/v1/system/apt-mirrors/settings` | `System.Configure` |
@@ -1057,14 +1056,13 @@ timeout so one slow dependency can't stall the report.
 `notifiedLevel` is `""` until a notification has actually gone to a channel;
 `absentSince` is set while a condition is clearing (it resolves after 15 minutes).
 
-**`GET /proxmox`** → `{ settings: { enabled, apiUrl, tokenId, fingerprint, secretSet }, snapshot: {
+**`GET /proxmox`** → `{ settings: { enabled, apiUrl, tokenId, caCert, secretSet }, snapshot: {
 syncedAt, error, errorSince, version, nodes, guests: [ { vmid, node, name, type, status, template,
 hostId, hostname, matchBy, agent, agentError, filesystems: [ { mount, type, total, used } ], ips,
 lastBackupAt, backups, backupBytes, backupJob } ], orphans: [ { kind, storage, volid, vmid, size,
 created, note } ] }, running }`. **`PUT /proxmox/settings`** saves `{ enabled, apiUrl, tokenId,
-fingerprint, tokenSecret }` — `tokenSecret` is write-only and kept when omitted.
-**`POST /proxmox/fingerprint`** `{ apiUrl }` → `{ fingerprint }`: the SHA-256 of the certificate the
-server presents, for a person to confirm before pinning. **`POST /proxmox/sync`** syncs now (`202`).
+caCert, tokenSecret }` — `caCert` is the cluster CA (PEM) the node's certificate is verified
+against; `tokenSecret` is write-only and kept when omitted. **`POST /proxmox/sync`** syncs now (`202`).
 
 **`GET /system/apt-mirrors`** → `{ settings: { disabled, upstreams }, suites: [ { mirrorUri, suite,
 components, archs, hosts, upstream, upstreamOverridden, skip } ], checks: [ { mirrorUri, suite,
