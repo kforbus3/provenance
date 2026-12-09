@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.15 — 2026-12-09
 
 ### Alerts for disks and containers, sent when something changes
 
