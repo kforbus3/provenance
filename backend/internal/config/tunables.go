@@ -345,14 +345,21 @@ func (d SettingDef) Parse(text string) (any, error) {
 		}
 		return v, nil
 	case KindInt:
-		n, err := strconv.ParseInt(text, 10, 64)
+		// An int field is parsed at 32 bits, so the conversion below cannot
+		// overflow whatever the platform's int is; only the upload limit is int64.
+		isInt := d.fieldType() == reflect.TypeOf(int(0))
+		bits := 64
+		if isInt {
+			bits = 32
+		}
+		n, err := strconv.ParseInt(text, 10, bits)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %q is not a whole number", d.Label, text)
+			return nil, fmt.Errorf("%s: %q is not a whole number in range", d.Label, text)
 		}
 		if err := d.inRange(n); err != nil {
 			return nil, err
 		}
-		if d.fieldType() == reflect.TypeOf(int(0)) {
+		if isInt {
 			return int(n), nil
 		}
 		return n, nil
@@ -385,9 +392,9 @@ func (d SettingDef) Parse(text string) (any, error) {
 	case KindIntList:
 		var out []int
 		for _, p := range splitList(text) {
-			n, err := strconv.ParseInt(p, 10, 64)
+			n, err := strconv.ParseInt(p, 10, 32) // ports: 32 bits is ample, and int(n) cannot overflow
 			if err != nil {
-				return nil, fmt.Errorf("%s: %q is not a whole number", d.Label, p)
+				return nil, fmt.Errorf("%s: %q is not a whole number in range", d.Label, p)
 			}
 			if err := d.inRange(n); err != nil {
 				return nil, err
