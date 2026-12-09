@@ -5,7 +5,7 @@ import {
 import RefreshIcon from "@mui/icons-material/Refresh";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getSystemHealth, type HealthComponent } from "../api/health";
+import { getActiveAlerts, getSystemHealth, type ActiveAlert, type HealthComponent } from "../api/health";
 import { getFipsReadiness, type FipsReadiness } from "../api/system";
 import { formatDateTime } from "../lib/datetime";
 
@@ -81,6 +81,68 @@ function FipsCard() {
   );
 }
 
+// What the condition alerts are currently about. A notification says "disk 4% free"
+// once; this is where the same list can be read without the inbox, including
+// whether it has gone out yet -- "not sent" means the event has no route.
+export function ActiveAlertsCard() {
+  const { data } = useQuery<ActiveAlert[]>({
+    queryKey: ["system-alerts"],
+    queryFn: getActiveAlerts,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const alerts = data ?? [];
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mt: 3 }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1 }}>
+        <Typography variant="h6">Active alerts</Typography>
+        <Chip size="small" label={alerts.length} color={alerts.length ? "warning" : "success"} />
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        Conditions announced when they start, escalate, stay critical for a day, or clear. Route
+        them in Settings → Integrations → Notifications.
+      </Typography>
+      {alerts.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">Nothing to report.</Typography>
+      ) : (
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Level</TableCell>
+              <TableCell>Alert</TableCell>
+              <TableCell>Since</TableCell>
+              <TableCell>Notified</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {alerts.map((a) => (
+              <TableRow key={a.key} hover>
+                <TableCell>
+                  <Chip size="small" label={a.level} color={a.level === "critical" ? "error" : "warning"} />
+                </TableCell>
+                <TableCell>
+                  <Typography variant="body2">{a.title}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {a.body}{a.absentSince ? " · clearing (not seen since " + formatDateTime(a.absentSince) + ")" : ""}
+                  </Typography>
+                </TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap" }}>{formatDateTime(a.since)}</TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                  {a.lastNotifiedAt ? formatDateTime(a.lastNotifiedAt) : (
+                    <Tooltip title={`Not sent: the ${a.eventType} event has no notification route, or it has not lasted long enough yet.`}>
+                      <Chip size="small" variant="outlined" label="not sent" />
+                    </Tooltip>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Paper>
+  );
+}
+
 // Admin System Health: a live status report of Provenance's subsystems. Auto-refreshes.
 export function HealthPage() {
   const { data, isLoading, isFetching, refetch } = useQuery({
@@ -144,6 +206,8 @@ export function HealthPage() {
           </TableBody>
         </Table>
       </TableContainer>
+
+      <ActiveAlertsCard />
 
       <FipsCard />
     </Box>

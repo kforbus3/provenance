@@ -109,6 +109,8 @@ func TestStoreQueriesParse(t *testing.T) {
 		}},
 		{"LatestNetScansForAssistant", func() error { _, err := s.LatestNetScansForAssistant(ctx, id, false); return err }},
 		{"LatestVulnCVEsForHost", func() error { _, _, err := s.LatestVulnCVEsForHost(ctx, id); return err }},
+		{"ListAlertStates", func() error { _, err := s.ListAlertStates(ctx); return err }},
+		{"DeleteAlertState", func() error { return s.DeleteAlertState(ctx, "disk:"+id.String()) }},
 	}
 
 	for _, c := range cases {

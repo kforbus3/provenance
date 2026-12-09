@@ -125,3 +125,15 @@ func shortID(s string) string {
 	}
 	return s
 }
+
+// handleActiveAlerts lists the conditions the condition-alert evaluator is
+// tracking -- what has been (or is about to be) notified and since when -- so the
+// Health page can show what the alerts are about without anyone opening an inbox.
+func (s *Server) handleActiveAlerts(w http.ResponseWriter, r *http.Request) {
+	items, err := s.Store.ListAlertStates(r.Context())
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "could not list alerts")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"alerts": items})
+}
