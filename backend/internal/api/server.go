@@ -30,6 +30,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/accessreview"
 	"github.com/kforbus3/provenance/backend/internal/admin"
 	"github.com/kforbus3/provenance/backend/internal/aiaction"
+	"github.com/kforbus3/provenance/backend/internal/alerts"
 	"github.com/kforbus3/provenance/backend/internal/app"
 	"github.com/kforbus3/provenance/backend/internal/approvals"
 	"github.com/kforbus3/provenance/backend/internal/assistant"
@@ -150,6 +151,7 @@ type Server struct {
 	upgradeSvc   *upgrade.Service
 	auditFwd     *auditfwd.Forwarder
 	insights     *insights.Service
+	alerts       *alerts.Evaluator
 	digest       *digest.Service
 	reportSched  *reportsched.Service
 	rotator      *credvault.Rotator
@@ -305,6 +307,12 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	// SetLogSource handles that -- no collector simply means no log insights.
 	s.insights.SetLogSource(logsbroker.New(cfg.AldgateURL, cfg.AldgateUser, cfg.AldgatePassword))
 	s.digest = digest.New(st, s.insights, s.Notify, log)
+	// States worth an alert (a disk filling, a container crash-looping), announced
+	// when they start, escalate or clear rather than on every look. See package alerts.
+	s.alerts = alerts.New(st, s.Notify, log, alerts.DefaultPolicy,
+		alerts.DiskSource(s.insights, st),
+		alerts.ContainerSource(st, st),
+	)
 	s.reportSched = reportsched.New(st, s.Notify, log)
 	s.rotator = credvault.NewRotator(st, gateway, cfg, log, s.Notify)
 	st.SetAuditSink(s.auditFwd.Forward)     // forward audit events to syslog/SIEM when enabled
@@ -427,6 +435,11 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	go s.updateEngine.Run(ctx, s.isLeader)
 	go s.scheduler.Run(ctx)
 	go s.backups.Run(ctx, s.isLeader)
+	// Every five minutes, after a first monitor sweep has had time to collect
+	// metrics and container lists -- before that every host looks like it has none.
+	go s.alerts.Run(ctx, s.isLeader, 5*time.Minute, 10*time.Minute, func(err error) {
+		s.Jobs.Record("alert-evaluation", err)
+	})
 	go monitor.New(s.Store, s.Cfg, s.Log, s.Gateway, s.Issuer, s.Hub, s.Jobs, s.Notify).Run(ctx, s.isLeader)
 	// Only the leader nudges: in a multi-instance deployment every other
 	// instance doing it would give each host N simultaneous connections
@@ -1452,6 +1465,7 @@ func (s *Server) registerRoutes(r chi.Router) {
 	r.Group(func(pr chi.Router) {
 		pr.Use(s.Auth.RequireAuth)
 		pr.With(s.Auth.RequirePermission("System.Configure")).Get("/system/health", s.handleSystemHealth)
+		pr.With(s.Auth.RequirePermission("System.Configure")).Get("/system/alerts", s.handleActiveAlerts)
 	})
 
 }

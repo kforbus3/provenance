@@ -592,6 +592,11 @@ choose which events go to it:
 - **Vulnerability (CVE) findings**
 - **Scheduled compliance report** (`report.scheduled`) — deliver to **Email** for the CSV
 - **Provenance-health digest** (`fleet.digest`)
+- **Host disk low or filling up** (`host.disk`) and **container crash-looping or failing its
+  healthcheck** (`container.unhealthy`) — *condition* alerts: announced when the condition
+  starts, escalates, stays critical for a day, or clears, never on every check. The full rules
+  are in the admin guide under "Condition alerts"; **System → Health → Active alerts** shows
+  what is currently tracked.
 
 Set a **throttle** (minutes) to dedupe repeats, and use **Send test** to confirm delivery.
 Notifications are **off by default** — nothing is sent until you enable a channel.

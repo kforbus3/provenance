@@ -62,6 +62,13 @@ const (
 	// listening" is often the most useful thing a network scan can say, and nobody
 	// reads a scan history page to find it.
 	EventNetExposure = "netscan.exposure"
+	// States rather than events, raised by the condition-alert evaluator (package
+	// alerts) when one starts, escalates, stays critical for a day, or clears.
+	// The dashboard has shown "disk almost full" and "disk filling up" for a long
+	// time, and the Containers page lists crash loops -- but nothing sent either
+	// anywhere, so a disk filled on a host nobody had open.
+	EventHostDisk           = "host.disk"
+	EventContainerUnhealthy = "container.unhealthy"
 )
 
 // AllEventTypes is the catalogue surfaced in the settings UI (key + label). The
@@ -93,6 +100,8 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventContainerRolloutRegression, "Container logged error traces after an update"},
 	{EventScheduleFailed, "Scheduled scan or CVE-database refresh failed"},
 	{EventNetExposure, "Network scan found a new open port or a serious exposure"},
+	{EventHostDisk, "Host disk low or filling up (and when it clears)"},
+	{EventContainerUnhealthy, "Container crash-looping or failing its healthcheck (and when it recovers)"},
 }
 
 const settingKey = "notifications"
@@ -249,6 +258,32 @@ func (s *Service) Notify(ctx context.Context, ev Event) {
 	if err != nil {
 		return
 	}
+	s.deliver(ctx, cfg, ev)
+}
+
+// WouldDeliver reports whether an event like ev would reach at least one channel
+// under the current configuration -- the same gates Notify applies, without
+// sending anything or touching the throttle. The condition-alert evaluator uses
+// it so that a condition is only recorded as announced when the announcement
+// could actually go somewhere: otherwise routing an event AFTER a disk filled
+// would never mention that disk, because it was "already notified" into a void.
+func (s *Service) WouldDeliver(ctx context.Context, ev Event) bool {
+	cfg, err := s.LoadConfig(ctx)
+	if err != nil {
+		return false
+	}
+	return wouldDeliver(cfg, ev)
+}
+
+func wouldDeliver(cfg *Config, ev Event) bool {
+	route := cfg.Events[ev.Type]
+	return (route.Email && cfg.Email.Enabled) ||
+		(route.Webhook && cfg.Webhook.Enabled) ||
+		(cfg.PagerDuty.Enabled && meetsMinSeverity(ev.Severity, cfg.PagerDuty.MinSeverity)) ||
+		(cfg.Opsgenie.Enabled && meetsMinSeverity(ev.Severity, cfg.Opsgenie.MinSeverity))
+}
+
+func (s *Service) deliver(ctx context.Context, cfg *Config, ev Event) {
 	route := cfg.Events[ev.Type]
 	adminEmail := route.Email && cfg.Email.Enabled
 	adminWebhook := route.Webhook && cfg.Webhook.Enabled
