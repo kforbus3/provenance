@@ -5,6 +5,20 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Security updates
+
+- **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.
+- **OpenTelemetry v1.47.0** (from v1.45.0): GO-2026-6974 and GO-2026-6975.
+- **`klauspost/compress` v1.20.2** (GO-2026-6865) and **`gorilla/websocket`** at the commit
+  carrying its fix (GO-2026-6278).
+- **`react-router-dom` 7.18.7** in the web interface: GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj
+  and GHSA-mjj8-rxh9-q8f5. All three concern server-side rendering, which Provenance does not
+  use; upgraded so the audit gate stays meaningful.
+
+---
+
 ## v2.2.14 — 2026-12-05
 
 ### Rollouts remove the image versions they replace
