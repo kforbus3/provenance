@@ -13,6 +13,7 @@ import { formatDateTime } from "../lib/datetime";
 import { useAuthStore } from "../store/auth";
 import { listHosts } from "../api/hosts";
 import { listGroups } from "../api/admin";
+import { FixPlanPanel } from "../components/FixPlanPanel";
 import {
   triggerVulnScan, latestVulnScans, listVulnScans, getVulnScan, clearFailedVulnScans,
   downloadScanSbom, isKernelSourceFinding, vulnComponent,
@@ -603,6 +604,7 @@ function FindingsDialog({ scanId, onClose }: { scanId: string; onClose: () => vo
             kernel to clear them.
           </Alert>
         )}
+        <FixPlanPanel scanId={scanId} />
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" sx={{ mt: 1 }}>
           <FormControlLabel
             control={<Switch size="small" checked={fixableOnly} onChange={(e) => setFixableOnly(e.target.checked)} />}

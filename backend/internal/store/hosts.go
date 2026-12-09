@@ -768,6 +768,24 @@ func (s *Store) OverlayModesInUse(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
+// MarkInventoryStale makes the next monitor sweep re-collect a host's facts --
+// pending updates included -- and re-check whether it needs a reboot, instead of
+// waiting out the hourly and fifteen-minute gates. Used after something changed
+// what is installed (an applied fix plan), so the pages stop describing the host
+// as it was before.
+func (s *Store) MarkInventoryStale(ctx context.Context, hostID uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE host_inventory SET collected_at = NULL, reboot_checked_at = NULL
+		WHERE host_id = $1`, hostID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("host %s has no inventory row", hostID)
+	}
+	return nil
+}
+
 // RebootCheck is one reading of whether a host is waiting for a reboot. See
 // models.HostInventory.RebootRequired.
 type RebootCheck struct {

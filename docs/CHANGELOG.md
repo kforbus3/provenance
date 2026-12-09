@@ -39,6 +39,20 @@ schema migrations apply automatically on startup; deploy notes call out anything
 - **`host.reboot_pending`** notifies once a reboot has waited 7 days, and resolves after it.
 - **Ask** answers "which hosts need a reboot?" (`rebootRequired` filter on `query_hosts`).
 
+### Vulnerabilities: a fix plan, and a button that applies it
+
+- **A host's findings now open with a fix plan**: which pending updates fix how many of the
+  fixable CVEs, how many need a reboot, and how many no update reaches. The page could say
+  "1,349 fixable" but not which updates those were.
+- **An update counts only if it reaches the fixed version** (dpkg order on apt hosts), not
+  merely because one is pending.
+- **Kernel CVEs are attributed to the kernel image update**, with the helper they are filed
+  under and the matching `linux-headers-*` (so DKMS modules rebuild) installed alongside.
+- **Apply** (`Command.Run` + `Host.Sudo`) installs only the plan's packages, skipping held
+  ones, through the ad-hoc command runner; it is refused if the plan changed after it was
+  shown. Afterwards the host's facts are refreshed and a new scan starts.
+- `GET /api/v1/vuln-scans/{id}/fix-plan`, `POST …/fix-plan/apply`.
+
 ### Security updates
 
 - **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.

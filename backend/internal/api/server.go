@@ -99,6 +99,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/uebaapi"
 	"github.com/kforbus3/provenance/backend/internal/upgrade"
 	credvault "github.com/kforbus3/provenance/backend/internal/vault"
+	"github.com/kforbus3/provenance/backend/internal/vulnfix"
 	"github.com/kforbus3/provenance/backend/internal/vulnscan"
 	"github.com/kforbus3/provenance/backend/internal/winscript"
 	"github.com/kforbus3/provenance/backend/internal/ws"
@@ -1416,6 +1417,9 @@ func (s *Server) registerRoutes(r chi.Router) {
 	playbook.Mount(r, deps, s.playbookSvc)
 	winscript.Mount(r, deps, s.winscriptSvc)
 	command.Mount(r, deps, s.commandSvc)
+	// Which pending updates fix which findings, and installing them through the
+	// command runner above.
+	vulnfix.Mount(r, deps, s.commandSvc, s.vulnScan)
 	imaging.Mount(r, deps, s.imagingSvc)
 
 	notify.Mount(r, s.Auth, s.Notify)
