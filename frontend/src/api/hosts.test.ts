@@ -6,7 +6,7 @@ vi.mock("./client", () => ({
 }));
 
 import { api } from "./client";
-import { getHostAccess, addHostUser, removeHostUser, deleteHost } from "./hosts";
+import { getHostAccess, addHostUser, removeHostUser, deleteHost, rebootSummary } from "./hosts";
 
 const mockedGet = api.get as unknown as ReturnType<typeof vi.fn>;
 const mockedPost = api.post as unknown as ReturnType<typeof vi.fn>;
@@ -87,5 +87,27 @@ describe("deleteHost", () => {
   it("survives a response with no body", async () => {
     mockedDelete.mockResolvedValue({ data: undefined });
     await expect(deleteHost("host-1", true)).resolves.toEqual({ teardownRequested: true });
+  });
+});
+
+// A patched-but-not-rebooted host looked exactly like a patched one. The detail
+// row says which it is -- and says nothing at all before the first check, rather
+// than "not needed", which would be a guess presented as a finding.
+describe("rebootSummary", () => {
+  const base = { osName: "", osVersion: "", kernelVersion: "6.12.118+deb13-amd64", architecture: "",
+    sshVersion: "", cpuCount: 1, memoryMb: 1 };
+  it("is empty before the first check", () => {
+    expect(rebootSummary(undefined)).toBe("");
+    expect(rebootSummary(base)).toBe("");
+  });
+  it("says not needed when the host is current", () => {
+    expect(rebootSummary({ ...base, rebootRequired: false })).toBe("not needed");
+  });
+  it("says why and since when a reboot is pending", () => {
+    const s = rebootSummary({ ...base, rebootRequired: true,
+      rebootReason: "kernel 6.12.121+deb13-amd64 installed, running 6.12.118+deb13-amd64",
+      rebootRequiredSince: "2026-12-05T03:01:00Z" });
+    expect(s.startsWith("pending since ")).toBe(true);
+    expect(s).toContain("— kernel 6.12.121+deb13-amd64 installed");
   });
 });

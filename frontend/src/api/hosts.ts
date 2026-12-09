@@ -1,3 +1,4 @@
+import { formatDateTime } from "../lib/datetime";
 import { api } from "./client";
 
 // Host inventory types mirror backend/internal/models/models.go (camelCase JSON).
@@ -37,6 +38,14 @@ export interface HostInventory {
   // running — and the group is not called "docker" on every distribution.
   containersDetail?: string;
   containersCheckedAt?: string;
+  // Installed changes (a kernel, the C library) waiting for the next boot. Until
+  // then the host runs the old code, whatever the pending-update count says.
+  // Undefined = not checked yet.
+  rebootRequired?: boolean;
+  rebootReason?: string;
+  rebootRequiredSince?: string;
+  newestKernel?: string;
+  rebootCheckedAt?: string;
 }
 
 // One running container on a host.
@@ -323,6 +332,15 @@ export function hostKeyMismatch(lastError?: string): boolean {
 }
 
 // maintenanceActive reports whether a host is currently in a maintenance window.
+// What the reboot check found, for a host's detail panel. Empty until the first
+// check, so the row is left out rather than claiming "not needed".
+export function rebootSummary(inv?: HostInventory): string {
+  if (!inv || inv.rebootRequired === undefined || inv.rebootRequired === null) return "";
+  if (!inv.rebootRequired) return "not needed";
+  const since = inv.rebootRequiredSince ? ` since ${formatDateTime(inv.rebootRequiredSince)}` : "";
+  return `pending${since}${inv.rebootReason ? ` — ${inv.rebootReason}` : ""}`;
+}
+
 export function maintenanceActive(h: { maintenanceUntil?: string }): boolean {
   return !!h.maintenanceUntil && new Date(h.maintenanceUntil).getTime() > Date.now();
 }

@@ -1,8 +1,15 @@
 package insights
 
 import (
+	"context"
 	"math"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/kforbus3/provenance/backend/internal/models"
 )
 
 func TestLinregFitsAKnownLine(t *testing.T) {
@@ -55,5 +62,32 @@ func TestProjectRunwayTrends(t *testing.T) {
 	// Already projected at or below zero: filling, zero days left.
 	if days, _, trend := projectRunway([]float64{0, 1, 2, 3}, []float64{6, 4, 2, 0}); trend != TrendFilling || days != 0 {
 		t.Errorf("exhausted series: days=%v trend=%q, want 0 filling", days, trend)
+	}
+}
+
+func TestAPendingRebootIsInfoUntilItHasWaitedAWeek(t *testing.T) {
+	yes := true
+	mk := func(d time.Duration) models.Host {
+		since := time.Now().Add(-d)
+		return models.Host{ID: uuid.New(), Hostname: "ai", Inventory: &models.HostInventory{
+			RebootRequired: &yes, RebootRequiredSince: &since,
+			RebootReason: "kernel 6.12.121+deb13-amd64 installed, running 6.12.118+deb13-amd64"}}
+	}
+	s := &Service{}
+	for _, tc := range []struct {
+		age   time.Duration
+		sev   string
+		title string
+	}{{time.Hour, SeverityInfo, "Reboot pending"}, {8 * 24 * time.Hour, SeverityWarning, "Reboot pending for 8 days"}} {
+		out := s.compute(context.Background(), []models.Host{mk(tc.age)}, true, false)
+		if len(out) != 1 || out[0].Category != "reboot" || out[0].Severity != tc.sev || out[0].Title != tc.title ||
+			!strings.Contains(out[0].Detail, "kernel 6.12.121") {
+			t.Fatalf("age %s: insights = %+v", tc.age, out)
+		}
+	}
+	no := false
+	if out := s.compute(context.Background(), []models.Host{{ID: uuid.New(), Hostname: "x",
+		Inventory: &models.HostInventory{RebootRequired: &no}}}, true, false); len(out) != 0 {
+		t.Fatalf("a host with no pending reboot produced %+v", out)
 	}
 }

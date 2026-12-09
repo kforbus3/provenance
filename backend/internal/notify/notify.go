@@ -69,6 +69,10 @@ const (
 	// anywhere, so a disk filled on a host nobody had open.
 	EventHostDisk           = "host.disk"
 	EventContainerUnhealthy = "container.unhealthy"
+	// A host has waited more than a week for a reboot that would apply an installed
+	// kernel or core library. Until then it runs the old code -- with every
+	// vulnerability the update fixed -- while its pending-update count says zero.
+	EventHostRebootPending = "host.reboot_pending"
 )
 
 // AllEventTypes is the catalogue surfaced in the settings UI (key + label). The
@@ -102,6 +106,7 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventNetExposure, "Network scan found a new open port or a serious exposure"},
 	{EventHostDisk, "Host disk low or filling up (and when it clears)"},
 	{EventContainerUnhealthy, "Container crash-looping or failing its healthcheck (and when it recovers)"},
+	{EventHostRebootPending, "Host has waited over a week for a reboot to apply installed updates"},
 }
 
 const settingKey = "notifications"
