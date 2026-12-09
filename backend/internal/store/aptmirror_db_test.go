@@ -39,8 +39,8 @@ func TestAptSourcesAggregateAndMirrorChecksRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create host: %v", err)
 		}
-		if err := s.UpdateHostAptSources(ctx, h.ID, nil, now); err == nil {
-			t.Fatal("apt sources for a host with no inventory row reported success")
+		if err := s.UpdateHostAptSources(ctx, uuid.New(), nil, now); err == nil {
+			t.Fatal("apt sources for a host that does not exist reported success")
 		}
 		if err := s.UpsertInventory(ctx, h.ID, models.HostInventory{OSName: "Debian GNU/Linux 13", CollectedAt: &now}); err != nil {
 			t.Fatalf("inventory: %v", err)
