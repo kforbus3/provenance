@@ -145,6 +145,15 @@ func setup(t *testing.T) (*Copier, *memStore, *fakeBackups, string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a POSIX shell")
 	}
+	// The copier runs as root wherever the account has non-interactive sudo --
+	// which a CI runner does. Here the "target host" is this test process, so a
+	// sudo that always declines keeps it on the plain-account path: the files stay
+	// readable by the test, and PATH shims are not reset by sudo's secure_path.
+	noSudo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(noSudo, "sudo"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", noSudo+":"+os.Getenv("PATH"))
 	addr := startShellServer(t)
 	local, target := t.TempDir(), filepath.Join(t.TempDir(), "nas", "provenance-backups")
 	h := &models.Host{ID: uuid.New(), Hostname: "nas"}
