@@ -78,6 +78,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/playbook"
 	"github.com/kforbus3/provenance/backend/internal/prefs"
 	princ "github.com/kforbus3/provenance/backend/internal/principals"
+	"github.com/kforbus3/provenance/backend/internal/proxmox"
 	"github.com/kforbus3/provenance/backend/internal/ratelimit"
 	"github.com/kforbus3/provenance/backend/internal/rdp"
 	"github.com/kforbus3/provenance/backend/internal/recorder"
@@ -157,6 +158,7 @@ type Server struct {
 	insights     *insights.Service
 	alerts       *alerts.Evaluator
 	aptMirror    *aptmirror.Checker
+	proxmox      *proxmox.Syncer
 	digest       *digest.Service
 	reportSched  *reportsched.Service
 	rotator      *credvault.Rotator
@@ -319,12 +321,16 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	// States worth an alert (a disk filling, a container crash-looping), announced
 	// when they start, escalate or clear rather than on every look. See package alerts.
 	s.aptMirror = aptmirror.New(st, log)
+	s.proxmox = proxmox.New(st, cfg.CAKeyPassphrase, log)
 	s.alerts = alerts.New(st, s.Notify, log, alerts.DefaultPolicy,
 		alerts.DiskSource(s.insights, st),
 		alerts.ContainerSource(st, st),
 		alerts.RebootSource(st),
 		alerts.AptMirrorSource(st),
 		alerts.BackupCopySource(s.backups, s.backupCopy),
+		alerts.ProxmoxDiskSource(s.proxmox),
+		alerts.ProxmoxBackupSource(s.proxmox),
+		alerts.ProxmoxSyncSource(s.proxmox),
 	)
 	s.reportSched = reportsched.New(st, s.Notify, log)
 	s.rotator = credvault.NewRotator(st, gateway, cfg, log, s.Notify)
@@ -449,6 +455,7 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	go s.scheduler.Run(ctx)
 	go s.backups.Run(ctx, s.isLeader)
 	go s.backupCopy.Run(ctx, s.isLeader)
+	go s.proxmox.Run(ctx, s.isLeader, func(err error) { s.Jobs.Record("proxmox-sync", err) })
 	// Every five minutes, after a first monitor sweep has had time to collect
 	// metrics and container lists -- before that every host looks like it has none.
 	go s.alerts.Run(ctx, s.isLeader, 5*time.Minute, 10*time.Minute, func(err error) {
@@ -1436,6 +1443,8 @@ func (s *Server) registerRoutes(r chi.Router) {
 	// Whether the package mirrors the hosts install from keep up with upstream.
 	aptmirror.Mount(r, deps, s.aptMirror)
 	backupcopy.Mount(r, deps, s.backupCopy)
+	// The hypervisor's own view: guests, their filesystems, backups, orphans.
+	proxmox.Mount(r, deps, s.proxmox)
 	imaging.Mount(r, deps, s.imagingSvc)
 
 	notify.Mount(r, s.Auth, s.Notify)

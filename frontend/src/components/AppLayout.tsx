@@ -6,6 +6,7 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import DnsIcon from "@mui/icons-material/Dns";
 import ViewInArIcon from "@mui/icons-material/ViewInAr";
+import MemoryIcon from "@mui/icons-material/Memory";
 import TerminalIcon from "@mui/icons-material/Terminal";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import ApartmentIcon from "@mui/icons-material/Apartment";
@@ -138,6 +139,7 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       // the two questions -- "what is this machine" and "what should it be
       // running" -- are asked together.
       { to: "/stacks", label: "Containers", icon: <ViewInArIcon />, perm: "Host.View" },
+      { to: "/proxmox", label: "Proxmox", icon: <MemoryIcon />, perm: "System.Configure" },
       { to: "/terminals", label: "Terminals", icon: <TerminalIcon />, perm: "Host.Connect" },
       { to: "/databases", label: "Databases", icon: <StorageIcon />, perm: "Database.Connect" },
       { to: "/kubernetes", label: "Kubernetes", icon: <HubIcon />, perm: "Kubernetes.Access" },

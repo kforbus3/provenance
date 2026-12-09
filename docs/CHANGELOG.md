@@ -82,6 +82,20 @@ schema migrations apply automatically on startup; deploy notes call out anything
 - Saving the backup schedule without the new `offsite` section keeps the stored target, so the
   older form cannot switch copies off.
 
+### Proxmox: every VM's disks and backups, including the ones that cannot be enrolled
+
+- **A new Proxmox page** reads a Proxmox VE cluster with a read-only `PVEAuditor` API token: each
+  guest, its filesystems through the QEMU guest agent, its last backup and the job that covers
+  it, the Provenance host it is (matched by address, then name), and storage no guest owns —
+  deleted VMs' disks, detached disks, and backups of VMs that no longer exist.
+- **Machines Provenance cannot enroll are now watched.** Home Assistant OS has no shell; its data
+  disk filled and only Home Assistant said so. A non-enrolled guest's filesystem ≤ 15% free now
+  raises `host.disk`.
+- **`proxmox.backup_overdue`** when a guest in a backup job has no recent backup, and
+  **`proxmox.unreachable`** when syncing has failed for an hour. System → Health shows the sync.
+- The token secret is stored sealed and is write-only; the node's certificate is verified against
+  the cluster CA (`/etc/pve/pve-root-ca.pem`), host name included — verification is never skipped.
+
 ### Security updates
 
 - **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.

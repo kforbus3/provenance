@@ -232,6 +232,55 @@ cached package metadata (no extra SSH dials, no network refresh on the host). Vi
 via the **Details** (ⓘ) button on the **Hosts** page ("Updates available", shown as
 `N (M security)`). The AI assistant can answer about it too (below).
 
+## Proxmox
+
+**Proxmox** (sidebar, `System.Configure`) reads a Proxmox VE cluster through its API: every VM
+and container, how full each guest's filesystems are, when each was last backed up, which
+Provenance host each guest is, and which disks and backups no guest owns. The point is the
+machines Provenance cannot enroll — an appliance such as **Home Assistant OS** has no shell to
+SSH into — whose disks fill with nothing watching. The **QEMU guest agent** reports a VM's
+filesystems to the hypervisor without any access to the guest.
+
+It is **read-only** by design. Create a token with the `PVEAuditor` role on a node:
+
+```sh
+pveum user add provenance@pve
+pveum acl modify / --users provenance@pve --roles PVEAuditor
+pveum user token add provenance@pve audit --privsep 0
+```
+
+then enter the API URL (`https://<node>:8006`), the token ID (`provenance@pve!audit`) and its
+secret on the page. A node's certificate is issued by the cluster's own CA, which no system
+trusts: paste `/etc/pve/pve-root-ca.pem` into **Cluster CA certificate**, and the connection is
+verified against it — chain and host name, so use a name the certificate carries (`vhost`,
+`vhost.homenet.com`, or its address). Certificate verification is never switched off. The secret
+is stored sealed and is never returned.
+
+Every ten minutes Provenance reads:
+
+- `/cluster/resources` (guests), each guest's configuration (which volumes it owns), and for
+  running VMs with the agent enabled `agent/get-fsinfo` and `agent/network-get-interfaces`
+  (filesystems under 256 MiB, tmpfs and read-only images such as erofs/squashfs are ignored);
+- the backups on every storage that holds them, and `/cluster/backup` to know which guests a job
+  covers and how often (weekly when the schedule names a day, daily otherwise);
+- disk images on every image storage, to list **orphans**: images no guest's configuration names
+  (VM deleted), images a guest has **detached** (`unusedN`) but still pays for, and backups of VMs
+  that no longer exist (vzdump retention never prunes those). Orphans are listed, never deleted.
+
+Guests are matched to Provenance hosts by an address the guest agent reports, then by name.
+Alerts (Settings → Integrations → Notifications):
+
+- **`host.disk`** for a guest that is **not** an enrolled host with a filesystem ≤ 15% free
+  (critical ≤ 5%) — enrolled hosts already have their own disk alert, with history;
+- **`proxmox.backup_overdue`** when a guest a backup job covers has no backup newer than the job's
+  interval plus a day, or none at all;
+- **`proxmox.unreachable`** when syncing has failed for an hour (the other Proxmox alerts pause,
+  rather than resolving, while it does).
+
+**System → Health** shows the sync status. Backups and images are listed from the first node,
+which covers shared storage; node-local storage on other nodes of a multi-node cluster is not
+read yet.
+
 ## Package mirror freshness
 
 Every host's pending-update count is read from the indexes its apt mirror serves. A mirror that

@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/insights"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
+	"github.com/kforbus3/provenance/backend/internal/proxmox"
 	"github.com/kforbus3/provenance/backend/internal/store"
 )
 
@@ -370,4 +372,147 @@ func backupCopyReport(now time.Time, pol backup.Policy, st backupcopy.Status, ne
 		Body: detail + ". Until they do, the only backups share a disk with the database " +
 			"they would be needed to restore.",
 	}}}
+}
+
+// ProxmoxSnapshot is what the Proxmox sources read.
+type ProxmoxSnapshot interface {
+	LoadSnapshot(ctx context.Context) proxmox.Snapshot
+	LoadSettings(ctx context.Context) proxmox.Settings
+}
+
+// proxmoxDiskWarn/Crit match the dashboard's host thresholds.
+const (
+	proxmoxDiskWarn = 15.0
+	proxmoxDiskCrit = 5.0
+)
+
+// ProxmoxDiskSource raises host.disk for VMs the guest agent can see into but
+// Provenance cannot -- guests that are not enrolled hosts, like Home Assistant
+// OS. Enrolled hosts are left to DiskSource, which has their history and so can
+// say "filling up" as well as "full". Same event, so one routing row covers both.
+func ProxmoxDiskSource(p ProxmoxSnapshot) Source {
+	return Source{
+		Name:      "pvedisk",
+		EventType: notify.EventHostDisk,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			if !p.LoadSettings(ctx).Enabled {
+				return Report{}, nil
+			}
+			return proxmoxDiskReport(p.LoadSnapshot(ctx)), nil
+		},
+	}
+}
+
+func proxmoxDiskReport(snap proxmox.Snapshot) Report {
+	var rep Report
+	if snap.Error != "" {
+		// Stale numbers: keep every disk condition as it was.
+		for _, g := range snap.Guests {
+			rep.Suppressed = append(rep.Suppressed, strconv.Itoa(g.VMID))
+		}
+		return rep
+	}
+	for _, g := range snap.Guests {
+		if g.HostID != nil || g.Status != "running" {
+			continue
+		}
+		f := g.TightestFS()
+		if f == nil {
+			continue
+		}
+		free := f.FreePct()
+		lv := ""
+		switch {
+		case free <= proxmoxDiskCrit:
+			lv = LevelCritical
+		case free <= proxmoxDiskWarn:
+			lv = LevelWarning
+		default:
+			continue
+		}
+		rep.Conditions = append(rep.Conditions, Condition{
+			Subject: strconv.Itoa(g.VMID),
+			Level:   lv,
+			Title:   fmt.Sprintf("%s (VM %d): %s %.0f%% free", g.Name, g.VMID, f.Mount, free),
+			Body: fmt.Sprintf("The guest agent reports %s on %s at %.1f of %.1f GiB used. %s is not an "+
+				"enrolled host, so this comes from Proxmox (node %s).", f.Mount, g.Name,
+				float64(f.Used)/(1<<30), float64(f.Total)/(1<<30), g.Name, g.Node),
+		})
+	}
+	return rep
+}
+
+// ProxmoxBackupSource raises proxmox.backup_overdue for a guest covered by a
+// backup job whose newest backup is older than the job's interval plus a day,
+// and proxmox.unreachable (subject "sync") when syncing has failed for an hour.
+func ProxmoxBackupSource(p ProxmoxSnapshot) Source {
+	return Source{
+		Name:      "pvebackup",
+		EventType: notify.EventProxmoxBackupOverdue,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			if !p.LoadSettings(ctx).Enabled {
+				return Report{}, nil
+			}
+			return proxmoxBackupReport(time.Now(), p.LoadSnapshot(ctx)), nil
+		},
+	}
+}
+
+func proxmoxBackupReport(now time.Time, snap proxmox.Snapshot) Report {
+	var rep Report
+	if snap.Error != "" {
+		for _, g := range snap.Guests {
+			rep.Suppressed = append(rep.Suppressed, strconv.Itoa(g.VMID))
+		}
+		return rep
+	}
+	for _, g := range snap.Guests {
+		if g.BackupJob == "" || g.Template {
+			continue
+		}
+		limit := proxmox.BackupInterval(g.BackupJob) + 24*time.Hour
+		switch {
+		case g.LastBackupAt == nil:
+			rep.Conditions = append(rep.Conditions, Condition{
+				Subject: strconv.Itoa(g.VMID), Level: LevelWarning,
+				Title: fmt.Sprintf("%s (VM %d): no backup found", g.Name, g.VMID),
+				Body: fmt.Sprintf("A backup job (%s) covers VM %d, but no backup of it is on any backup "+
+					"storage.", g.BackupJob, g.VMID),
+			})
+		case now.Sub(*g.LastBackupAt) > limit:
+			rep.Conditions = append(rep.Conditions, Condition{
+				Subject: strconv.Itoa(g.VMID), Level: LevelWarning,
+				Title: fmt.Sprintf("%s (VM %d): last backup %d days ago", g.Name, g.VMID,
+					int(now.Sub(*g.LastBackupAt).Hours()/24)),
+				Body: fmt.Sprintf("Its backup job runs %q; the newest backup is from %s.", g.BackupJob,
+					g.LastBackupAt.UTC().Format("2006-01-02 15:04 MST")),
+			})
+		}
+	}
+	return rep
+}
+
+// ProxmoxSyncSource raises proxmox.unreachable when Provenance has been unable
+// to read Proxmox for an hour: every other Proxmox alert is then silent, which
+// must not read as "all well".
+func ProxmoxSyncSource(p ProxmoxSnapshot) Source {
+	return Source{
+		Name:      "pvesync",
+		EventType: notify.EventProxmoxUnreachable,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			if !p.LoadSettings(ctx).Enabled {
+				return Report{}, nil
+			}
+			snap := p.LoadSnapshot(ctx)
+			if snap.Error == "" || snap.ErrorSince == nil || time.Since(*snap.ErrorSince) < time.Hour {
+				return Report{}, nil
+			}
+			return Report{Conditions: []Condition{{
+				Subject: "sync", Level: LevelWarning,
+				Title: "Provenance cannot read Proxmox",
+				Body: "Syncing has failed since " + snap.ErrorSince.UTC().Format("2006-01-02 15:04 MST") +
+					": " + snap.Error + ". VM disk and backup alerts are paused until it works again.",
+			}}}, nil
+		},
+	}
 }

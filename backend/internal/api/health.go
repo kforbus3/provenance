@@ -103,6 +103,20 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
 		add("Backup copies", st, detail)
 	}
 
+	// Proxmox, when configured: whether the hypervisor can be read.
+	if set := s.proxmox.LoadSettings(ctx); set.Enabled {
+		snap := s.proxmox.LoadSnapshot(ctx)
+		switch {
+		case snap.Error != "":
+			add("Proxmox", "error", "cannot sync: "+snap.Error)
+		case snap.SyncedAt == nil:
+			add("Proxmox", "warn", "configured; waiting for the first sync")
+		default:
+			add("Proxmox", "ok", fmt.Sprintf("%d guests on %d node(s), synced %s ago (PVE %s)",
+				len(snap.Guests), len(snap.Nodes), time.Since(*snap.SyncedAt).Round(time.Minute), snap.Version))
+		}
+	}
+
 	// Package mirrors the fleet installs from, against the official archive. A
 	// stale mirror makes every host's pending-update count wrong in the same
 	// direction -- toward "nothing to do" -- so it belongs with the subsystems.
