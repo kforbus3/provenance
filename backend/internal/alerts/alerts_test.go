@@ -16,6 +16,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/insights"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
+	"github.com/kforbus3/provenance/backend/internal/proxmox"
 	"github.com/kforbus3/provenance/backend/internal/store"
 )
 
@@ -432,5 +433,42 @@ func TestBackupCopyAlertsOnlyWhenCopiesAreOnAndFailing(t *testing.T) {
 	rep := backupCopyReport(now, on, backupcopy.Status{LastError: "reaching nas: timeout"}, nil)
 	if len(rep.Conditions) != 1 || rep.Conditions[0].Level != LevelCritical || !strings.Contains(rep.Conditions[0].Body, "timeout") {
 		t.Fatalf("never copied: %+v", rep.Conditions)
+	}
+}
+
+func TestProxmoxAlertsCoverWhatEnrolmentCannot(t *testing.T) {
+	now := time.Now()
+	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	hid := uuid.New()
+	snap := proxmox.Snapshot{Guests: []proxmox.Guest{
+		// Home Assistant OS: no shell, so only the hypervisor can see its disk.
+		{VMID: 109, Name: "HomeAssistant", Node: "vhost", Status: "running", Agent: true,
+			Filesystems: []proxmox.Filesystem{{Mount: "/mnt/data", Total: 100 << 30, Used: 96 << 30}},
+			BackupJob:   "sun 01:00", LastBackupAt: ago(3 * 24 * time.Hour)},
+		// Enrolled: DiskSource covers it, with history; not raised twice.
+		{VMID: 124, Name: "devbox", Status: "running", HostID: &hid,
+			Filesystems: []proxmox.Filesystem{{Mount: "/", Total: 100 << 30, Used: 99 << 30}},
+			BackupJob:   "sun 01:00", LastBackupAt: ago(17 * 24 * time.Hour)},
+		{VMID: 107, Name: "Docker", Status: "running"},                                                         // no job: not overdue
+		{VMID: 125, Name: "IDS", Status: "running", BackupJob: "sun 01:00"},                                    // in a job, never backed up
+		{VMID: 113, Name: "Grafana", Status: "running", BackupJob: "01:00", LastBackupAt: ago(26 * time.Hour)}, // daily, fine
+	}}
+	disk := proxmoxDiskReport(snap)
+	if len(disk.Conditions) != 1 || disk.Conditions[0].Subject != "109" || disk.Conditions[0].Level != LevelCritical ||
+		!strings.Contains(disk.Conditions[0].Title, "/mnt/data 4% free") {
+		t.Fatalf("disk conditions = %+v", disk.Conditions)
+	}
+	bk := map[string]Condition{}
+	for _, c := range proxmoxBackupReport(now, snap).Conditions {
+		bk[c.Subject] = c
+	}
+	if len(bk) != 2 || !strings.Contains(bk["124"].Title, "last backup 17 days ago") ||
+		!strings.Contains(bk["125"].Title, "no backup found") {
+		t.Fatalf("backup conditions = %+v", bk)
+	}
+	// Stale data: every guest suppressed, nothing judged.
+	snap.Error = "connection refused"
+	if rep := proxmoxDiskReport(snap); len(rep.Conditions) != 0 || len(rep.Suppressed) != 5 {
+		t.Fatalf("a failed sync judged stale numbers: %+v", rep)
 	}
 }

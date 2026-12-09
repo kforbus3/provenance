@@ -512,6 +512,9 @@ A per-event **routing matrix** decides which events go to which channel. Events:
   (`apt.mirror_stale`) — a condition alert, see below
 - Backups not reaching their off-box copy target (`backup.offsite_failed`) — a
   condition alert, see below and §11
+- Proxmox VM backup overdue (`proxmox.backup_overdue`) and Proxmox unreachable
+  (`proxmox.unreachable`) — condition alerts; a non-enrolled VM's full disk arrives as
+  `host.disk` (see the Proxmox section of the operations guide)
 
 A **throttle** (minutes) suppresses repeats of the same event (e.g. a flapping
 host). Each channel has a **Send test** button.
@@ -537,6 +540,9 @@ What counts:
 | `host.reboot_pending` | an installed kernel or core library has waited 7 days for a reboot | — |
 | `apt.mirror_stale` | a package behind upstream for 30 h, or comparisons failing for 12 h | behind for 72 h |
 | `backup.offsite_failed` | the last copy failed, or the newest backup is 2 h old and not copied | no copy for three backup intervals |
+| `host.disk` (Proxmox guest) | a non-enrolled VM's filesystem ≤ 15% free | ≤ 5% free |
+| `proxmox.backup_overdue` | a guest in a backup job has no backup within the job's interval + 1 day | — |
+| `proxmox.unreachable` | syncing from Proxmox has failed for an hour | — |
 
 A container that has **exited** is not alerted on, even though the Containers page
 lists it: a stack stopped on purpose exits with 137 or 143, which one reading

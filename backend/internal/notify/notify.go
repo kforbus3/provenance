@@ -81,6 +81,10 @@ const (
 	// Backups are not reaching the machine they are copied to, so the only copies
 	// share a disk with the database they protect.
 	EventBackupCopyFailed = "backup.offsite_failed"
+	// A VM's Proxmox backups are older than its backup job's schedule allows, or
+	// Provenance cannot read Proxmox at all.
+	EventProxmoxBackupOverdue = "proxmox.backup_overdue"
+	EventProxmoxUnreachable   = "proxmox.unreachable"
 )
 
 // AllEventTypes is the catalogue surfaced in the settings UI (key + label). The
@@ -117,6 +121,8 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventHostRebootPending, "Host has waited over a week for a reboot to apply installed updates"},
 	{EventAptMirrorStale, "Package mirror behind the official archive, or failing to compare"},
 	{EventBackupCopyFailed, "Backups not reaching their off-box copy target"},
+	{EventProxmoxBackupOverdue, "Proxmox VM backup overdue for its backup job"},
+	{EventProxmoxUnreachable, "Provenance cannot read Proxmox (sync failing)"},
 }
 
 const settingKey = "notifications"
