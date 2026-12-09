@@ -475,6 +475,24 @@ type HostInventory struct {
 	// to suggest an edge when the estate has one hypervisor and to say nothing when
 	// it has two.
 	Virtualisation string `json:"virtualisation,omitempty"`
+
+	// RebootRequired says the host installed something that only takes effect at
+	// the next boot -- a kernel, the C library, systemd -- and has not rebooted
+	// since. Nil = not checked yet. Until it reboots the host is running the old
+	// code, so a vulnerability the update fixed is still live in memory even though
+	// the pending-update count says the host is current.
+	RebootRequired *bool `json:"rebootRequired,omitempty"`
+	// RebootReason says what the check found: the packages that asked for it, an
+	// installed kernel newer than the running one, or needs-restarting's verdict.
+	RebootReason string `json:"rebootReason,omitempty"`
+	// RebootRequiredSince is when the pending change was installed (the mtime of
+	// the marker file or of the newer kernel image), or first noticed when the
+	// host cannot say.
+	RebootRequiredSince *time.Time `json:"rebootRequiredSince,omitempty"`
+	// NewestKernel is the newest kernel installed in /boot, beside KernelVersion
+	// (the one running). Empty when the host has no /boot kernels (a container).
+	NewestKernel    string     `json:"newestKernel,omitempty"`
+	RebootCheckedAt *time.Time `json:"rebootCheckedAt,omitempty"`
 }
 
 // NetworkMount is one filesystem this host mounts from another machine.
@@ -1106,10 +1124,14 @@ type AssistantHostRow struct {
 	LastSeen         *time.Time `json:"lastSeen,omitempty"`
 	UpdatesAvailable *int       `json:"updatesAvailable,omitempty"`
 	SecurityUpdates  *int       `json:"securityUpdates,omitempty"`
-	Groups           []string   `json:"groups,omitempty"`
-	Tags             []string   `json:"tags,omitempty"`
-	Owner            string     `json:"owner,omitempty"`
-	Enrolled         bool       `json:"enrolled"`
+	// RebootRequired / RebootReason: installed changes waiting for the next boot.
+	RebootRequired      *bool      `json:"rebootRequired,omitempty"`
+	RebootReason        string     `json:"rebootReason,omitempty"`
+	RebootRequiredSince *time.Time `json:"rebootRequiredSince,omitempty"`
+	Groups              []string   `json:"groups,omitempty"`
+	Tags                []string   `json:"tags,omitempty"`
+	Owner               string     `json:"owner,omitempty"`
+	Enrolled            bool       `json:"enrolled"`
 }
 
 // AssistantScanRow is a recent security scan surfaced to the AI assistant.

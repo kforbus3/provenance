@@ -222,3 +222,54 @@ func shortWhy(c store.UnhealthyContainer) string {
 		return "is failing its healthcheck"
 	}
 }
+
+// RebootSource raises host.reboot_pending for a host that has waited longer than
+// insights.RebootWarnAfter to boot into an installed kernel or core library. A
+// warning, never critical: it is planned work, and the point is that a weekly
+// patch cycle's reboot did not happen. It resolves on the first check after the
+// reboot. A host whose pending reboot cannot be dated is judged from when it was
+// first noticed, which the store keeps.
+func RebootSource(hosts HostLister) Source {
+	return Source{
+		Name:      "reboot",
+		EventType: notify.EventHostRebootPending,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			all, err := hosts.AllHosts(ctx)
+			if err != nil {
+				return Report{}, err
+			}
+			return rebootReport(time.Now(), all), nil
+		},
+	}
+}
+
+func rebootReport(now time.Time, all []models.Host) Report {
+	var rep Report
+	for i := range all {
+		h := &all[i]
+		if notJudged(h) {
+			rep.Suppressed = append(rep.Suppressed, h.ID.String())
+			continue
+		}
+		inv := h.Inventory
+		if inv == nil || inv.RebootRequired == nil || !*inv.RebootRequired || inv.RebootRequiredSince == nil {
+			continue
+		}
+		waited := now.Sub(*inv.RebootRequiredSince)
+		if waited < insights.RebootWarnAfter {
+			continue
+		}
+		id := h.ID
+		days := int(waited.Hours() / 24)
+		rep.Conditions = append(rep.Conditions, Condition{
+			Subject: id.String(),
+			Level:   LevelWarning,
+			Title:   fmt.Sprintf("%s: reboot pending for %d days", h.Hostname, days),
+			Body: fmt.Sprintf("%s installed updates that take effect only at the next boot (%s) on %s, "+
+				"and is still running the old code.", h.Hostname, inv.RebootReason,
+				inv.RebootRequiredSince.UTC().Format("2006-01-02")),
+			HostID: &id,
+		})
+	}
+	return rep
+}

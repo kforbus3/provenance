@@ -28,6 +28,8 @@ CHOOSING TOOLS
   - "offline debian boxes" -> status: "offline", osContains: "debian"
   - "prod hosts under heavy load" -> environment: "production", loadPerCoreMin: 1
   - "hosts with security updates" -> securityUpdatesMin: 1, then read securityUpdates
+  - "which hosts need a reboot" -> rebootRequired: true, then read rebootReason and
+    rebootRequiredSince (an installed kernel or library waiting for the next boot)
   - "kernel versions of all hosts" -> no filters, then read each host's kernel field
 - host_detail: deep-dive on ONE host by exact hostname — every mounted filesystem's
   usage and all network interfaces ("which filesystem is full on <host>",
@@ -293,7 +295,7 @@ var tools = []toolDef{{
 	Type: "function",
 	Function: toolFunction{
 		Name:        "query_hosts",
-		Description: "Find managed hosts matching structured filters. Returns, per host: hostname, environment, status, primary IP, OS name + version, kernel version, architecture, CPU count, total memory (MB), SSH version, uptime, disk-free %, memory-used %, load per core, latency, WireGuard tunnel health, last-seen time, number of pending package updates (updatesAvailable) and pending security updates (securityUpdates), groups, tags, owner, and enrolled state. Use it for ANY question about hosts (kernel/OS/specs/uptime/groups/tags/owner/VPN health/available updates included). All filters are optional and combined with AND; call with no filters to list all hosts.",
+		Description: "Find managed hosts matching structured filters. Returns, per host: hostname, environment, status, primary IP, OS name + version, kernel version, architecture, CPU count, total memory (MB), SSH version, uptime, disk-free %, memory-used %, load per core, latency, WireGuard tunnel health, last-seen time, number of pending package updates (updatesAvailable) and pending security updates (securityUpdates), whether the host is waiting for a reboot to apply installed updates (rebootRequired, rebootReason, rebootRequiredSince), groups, tags, owner, and enrolled state. Use it for ANY question about hosts (kernel/OS/specs/uptime/groups/tags/owner/VPN health/available updates included). All filters are optional and combined with AND; call with no filters to list all hosts.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -311,6 +313,7 @@ var tools = []toolDef{{
 				"securityUpdatesMin":  map[string]any{"type": "integer", "description": "min number of pending SECURITY updates (e.g. 1 = hosts with security updates available)"},
 				"enrolled":            map[string]any{"type": "boolean", "description": "filter by enrolled state"},
 				"wireguardDown":       map[string]any{"type": "boolean", "description": "true = only hosts whose WireGuard tunnel is down"},
+				"rebootRequired":      map[string]any{"type": "boolean", "description": "true = only hosts waiting for a reboot to apply installed updates (new kernel/libraries); false = only hosts that are not"},
 				"limit":               map[string]any{"type": "integer", "description": "max rows (default/cap 200)"},
 			},
 		},
@@ -731,6 +734,7 @@ type queryHostsArgs struct {
 	SecurityUpdatesMin  *int     `json:"securityUpdatesMin"`
 	Enrolled            *bool    `json:"enrolled"`
 	WireguardDown       *bool    `json:"wireguardDown"`
+	RebootRequired      *bool    `json:"rebootRequired"`
 	Limit               int      `json:"limit"`
 }
 
@@ -750,6 +754,7 @@ func (a queryHostsArgs) toQuery(who Caller) store.HostQuery {
 		SecurityUpdatesMin:  a.SecurityUpdatesMin,
 		Enrolled:            a.Enrolled,
 		WGDown:              a.WireguardDown,
+		RebootRequired:      a.RebootRequired,
 		Limit:               a.Limit,
 		UserID:              who.UserID,
 		IsSuperAdmin:        who.IsSuperAdmin,

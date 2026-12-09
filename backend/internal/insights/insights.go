@@ -42,6 +42,12 @@ const (
 	maxRunwayAnalyses = 50  // cap per-host history queries per computation
 )
 
+// RebootWarnAfter is how long a pending reboot waits before it becomes a warning
+// (and, through package alerts, a host.reboot_pending notification). A week covers
+// a weekly patch cycle with a reboot window at the end of it; past that, the host
+// has missed one.
+const RebootWarnAfter = 7 * 24 * time.Hour
+
 // RunwayHorizonDays is the furthest ahead a "Disk filling up" insight looks: a host
 // projected to fill later than this gets no runway insight at all. Anything that
 // answers "will a host run out within N days" for N beyond this must say so rather
@@ -59,7 +65,7 @@ const (
 // Insight is one surfaced observation about a host.
 type Insight struct {
 	Severity string `json:"severity"` // critical|warning|info
-	Category string `json:"category"` // offline|overlay|disk|disk-runway|memory|load|updates|logs
+	Category string `json:"category"` // offline|overlay|disk|disk-runway|memory|load|updates|reboot|logs
 	HostID   string `json:"hostId"`
 	Hostname string `json:"hostname"`
 	Title    string `json:"title"`
@@ -154,6 +160,21 @@ func (s *Service) compute(ctx context.Context, hosts []models.Host, isSuperAdmin
 		if h.Inventory != nil && h.Inventory.SecurityUpdates != nil && *h.Inventory.SecurityUpdates > 0 {
 			out = append(out, insight(SeverityWarning, "updates", h.ID, h.Hostname,
 				"Security updates pending", fmt.Sprintf("%d security update(s) available.", *h.Inventory.SecurityUpdates)))
+		}
+		// A host that installed a kernel or core library and has not rebooted is
+		// still running the old code. Info at first -- a reboot is planned work, not
+		// an incident -- and a warning once it has waited a week (RebootWarnAfter).
+		if inv := h.Inventory; inv != nil && inv.RebootRequired != nil && *inv.RebootRequired {
+			sev, title := SeverityInfo, "Reboot pending"
+			if inv.RebootRequiredSince != nil && time.Since(*inv.RebootRequiredSince) >= RebootWarnAfter {
+				sev = SeverityWarning
+				title = fmt.Sprintf("Reboot pending for %d days", int(time.Since(*inv.RebootRequiredSince).Hours()/24))
+			}
+			detail := "Installed updates take effect at the next boot"
+			if inv.RebootReason != "" {
+				detail += ": " + inv.RebootReason
+			}
+			out = append(out, insight(sev, "reboot", h.ID, h.Hostname, title, detail+"."))
 		}
 		m := h.Metrics
 		if m == nil {

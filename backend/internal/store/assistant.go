@@ -28,6 +28,7 @@ type HostQuery struct {
 	Tag                 string
 	Enrolled            *bool
 	WGDown              *bool // tunnel down (wg_ok = false)
+	RebootRequired      *bool // true = only hosts waiting for a reboot; false = only hosts that are not
 	Limit               int
 
 	UserID       uuid.UUID
@@ -82,6 +83,9 @@ func buildHostQueryWhere(q HostQuery) (string, []any) {
 	}
 	if q.Enrolled != nil {
 		add("h.enrolled = $%d", *q.Enrolled)
+	}
+	if q.RebootRequired != nil {
+		add("COALESCE(i.reboot_required,false) = $%d", *q.RebootRequired)
 	}
 	if q.WGDown != nil && *q.WGDown {
 		// Only hosts that actually use the WireGuard overlay can have a "down"
@@ -210,6 +214,7 @@ func (s *Store) QueryHostsForAssistant(ctx context.Context, q HostQuery) ([]mode
 			s.latency_ms,
 			CASE WHEN h.wg_address IS NOT NULL THEN s.wg_ok END,
 			s.last_success_at, i.updates_available, i.security_updates,
+			i.reboot_required, COALESCE(i.reboot_reason,''), i.reboot_required_since,
 			h.owner, h.enrolled,
 			COALESCE(h.tags, '{}'),
 			COALESCE((SELECT array_agg(g.name ORDER BY g.name) FROM host_groups hg
@@ -232,6 +237,7 @@ func (s *Store) QueryHostsForAssistant(ctx context.Context, q HostQuery) ([]mode
 			&r.OSVersion, &r.Kernel, &r.Architecture, &r.CPUCount, &r.MemoryTotalMB, &r.SSHVersion,
 			&r.UptimeSeconds, &r.MinDiskFreePct, &r.MemUsedPct, &r.LoadPerCore,
 			&r.LatencyMS, &r.WGOK, &r.LastSeen, &r.UpdatesAvailable, &r.SecurityUpdates,
+			&r.RebootRequired, &r.RebootReason, &r.RebootRequiredSince,
 			&r.Owner, &r.Enrolled, &r.Tags, &r.Groups); err != nil {
 			return nil, err
 		}

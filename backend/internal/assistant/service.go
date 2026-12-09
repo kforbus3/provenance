@@ -497,6 +497,13 @@ func (s *Service) converse(ctx context.Context, cfg Settings, convoID, question 
 						"diskFreePct": r.MinDiskFreePct, "memUsedPct": r.MemUsedPct,
 						"updatesAvailable": r.UpdatesAvailable, "securityUpdates": r.SecurityUpdates,
 					}
+					if r.RebootRequired != nil && *r.RebootRequired {
+						compact[i]["rebootRequired"] = true
+						compact[i]["rebootReason"] = r.RebootReason
+						if r.RebootRequiredSince != nil {
+							compact[i]["rebootRequiredSince"] = r.RebootRequiredSince
+						}
+					}
 				}
 				result = map[string]any{"count": len(rows), "hosts": compact}
 			}

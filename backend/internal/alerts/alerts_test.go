@@ -362,3 +362,31 @@ func TestContainerReportAlertsOnActiveFailuresOnly(t *testing.T) {
 		t.Fatalf("suppressed = %v, want the stale host's containers", rep.Suppressed)
 	}
 }
+
+func TestARebootAlertWaitsAWeekAndRespectsMaintenance(t *testing.T) {
+	now := time.Now()
+	yes := true
+	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	week, fresh, maint, undated := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	future := now.Add(time.Hour)
+	hosts := []models.Host{
+		{ID: week, Hostname: "ai", Inventory: &models.HostInventory{RebootRequired: &yes,
+			RebootReason:        "kernel 6.12.121+deb13-amd64 installed, running 6.12.118+deb13-amd64",
+			RebootRequiredSince: ago(8 * 24 * time.Hour)}},
+		{ID: fresh, Hostname: "devbox", Inventory: &models.HostInventory{RebootRequired: &yes,
+			RebootRequiredSince: ago(2 * 24 * time.Hour)}},
+		{ID: maint, Hostname: "nas", MaintenanceUntil: &future, Inventory: &models.HostInventory{
+			RebootRequired: &yes, RebootRequiredSince: ago(30 * 24 * time.Hour)}},
+		{ID: undated, Hostname: "repo", Inventory: &models.HostInventory{RebootRequired: &yes}},
+	}
+	rep := rebootReport(now, hosts)
+	if len(rep.Conditions) != 1 || rep.Conditions[0].Subject != week.String() ||
+		rep.Conditions[0].Level != LevelWarning ||
+		rep.Conditions[0].Title != "ai: reboot pending for 8 days" ||
+		!strings.Contains(rep.Conditions[0].Body, "kernel 6.12.121") {
+		t.Fatalf("conditions = %+v", rep.Conditions)
+	}
+	if strings.Join(rep.Suppressed, ",") != maint.String() {
+		t.Fatalf("suppressed = %v", rep.Suppressed)
+	}
+}

@@ -27,6 +27,18 @@ schema migrations apply automatically on startup; deploy notes call out anything
 - Both events are **off until routed** in Settings → Integrations → Notifications, like
   every other event.
 
+### Pending reboots are tracked
+
+- **A host that installed a kernel or core library and has not rebooted is now visible.** Its
+  pending-update count drops to zero the moment apt finishes, so it looked exactly like a
+  patched host while still running the old code. Every 15 minutes the monitor checks
+  `/var/run/reboot-required`, the newest kernel in `/boot` against the running one (honouring a
+  Proxmox kernel pin), and `needs-restarting -r` on RHEL-family hosts (migration 0122).
+- **Hosts** shows a *reboot* chip and a *Reboot* detail row with the reason and when the change
+  was installed; the dashboard lists it (a warning after 7 days).
+- **`host.reboot_pending`** notifies once a reboot has waited 7 days, and resolves after it.
+- **Ask** answers "which hosts need a reboot?" (`rebootRequired` filter on `query_hosts`).
+
 ### Security updates
 
 - **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.

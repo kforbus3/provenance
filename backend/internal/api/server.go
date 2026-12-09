@@ -312,6 +312,7 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.alerts = alerts.New(st, s.Notify, log, alerts.DefaultPolicy,
 		alerts.DiskSource(s.insights, st),
 		alerts.ContainerSource(st, st),
+		alerts.RebootSource(st),
 	)
 	s.reportSched = reportsched.New(st, s.Notify, log)
 	s.rotator = credvault.NewRotator(st, gateway, cfg, log, s.Notify)

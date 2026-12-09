@@ -506,6 +506,8 @@ A per-event **routing matrix** decides which events go to which channel. Events:
 - Host disk low or filling up (`host.disk`) — a condition alert, see below
 - Container crash-looping or failing its healthcheck (`container.unhealthy`) — a
   condition alert, see below
+- Host has waited over a week for a reboot to apply installed updates
+  (`host.reboot_pending`) — a condition alert, see below
 
 A **throttle** (minutes) suppresses repeats of the same event (e.g. a flapping
 host). Each channel has a **Send test** button.
@@ -528,6 +530,7 @@ What counts:
 | --- | --- | --- |
 | `host.disk` | tightest filesystem ≤ 15% free, or projected full within 14 days | ≤ 5% free, or full within 3 days |
 | `container.unhealthy` | failing its healthcheck, or dead | in a restart loop |
+| `host.reboot_pending` | an installed kernel or core library has waited 7 days for a reboot | — |
 
 A container that has **exited** is not alerted on, even though the Containers page
 lists it: a stack stopped on purpose exits with 137 or 143, which one reading

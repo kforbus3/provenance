@@ -225,7 +225,8 @@ func (s *Store) attachHostDetailsBatch(ctx context.Context, hosts []*models.Host
 			listening_ports, ports_checked_at,
 			network_mounts, mounts_checked_at, COALESCE(virtualisation,''),
 			containers, containers_checked_at, COALESCE(containers_status,''),
-			COALESCE(containers_detail,'')
+			COALESCE(containers_detail,''),
+			reboot_required, reboot_reason, reboot_required_since, newest_kernel, reboot_checked_at
 		FROM host_inventory WHERE host_id = ANY($1)`, ids); err == nil {
 		for rows.Next() {
 			var hid uuid.UUID
@@ -237,7 +238,9 @@ func (s *Store) attachHostDetailsBatch(ctx context.Context, hosts []*models.Host
 				&ports, &inv.PortsCheckedAt,
 				&mounts, &inv.MountsCheckedAt, &inv.Virtualisation,
 				&containers, &inv.ContainersCheckedAt, &inv.ContainersStatus,
-				&inv.ContainersDetail) != nil {
+				&inv.ContainersDetail,
+				&inv.RebootRequired, &inv.RebootReason, &inv.RebootRequiredSince, &inv.NewestKernel,
+				&inv.RebootCheckedAt) != nil {
 				continue
 			}
 			if len(mounts) > 0 {
@@ -763,6 +766,43 @@ func (s *Store) OverlayModesInUse(ctx context.Context) ([]string, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// RebootCheck is one reading of whether a host is waiting for a reboot. See
+// models.HostInventory.RebootRequired.
+type RebootCheck struct {
+	Required     bool
+	Reason       string
+	Since        *time.Time // nil when the host could not say; the first sighting is kept
+	NewestKernel string
+	CheckedAt    time.Time
+}
+
+// UpdateHostReboot records a reboot check through its own narrow UPDATE, for the
+// same reason UpdateHostContainers has one: UpsertInventory pushes collected_at
+// forward, and folding this into it would tie a fifteen-minute check to an hourly
+// gate. "Since" keeps the first sighting while the reboot stays pending and the
+// host cannot date it, and is cleared once the host has rebooted.
+//
+// It reports a host with no inventory row yet as an error rather than succeeding
+// at nothing: the check ran, and a write that lands nowhere must say so.
+func (s *Store) UpdateHostReboot(ctx context.Context, hostID uuid.UUID, c RebootCheck) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE host_inventory SET
+			reboot_required = $2,
+			reboot_reason = $3,
+			reboot_required_since = CASE WHEN $2 THEN COALESCE($4, reboot_required_since, $6) ELSE NULL END,
+			newest_kernel = $5,
+			reboot_checked_at = $6
+		WHERE host_id = $1`,
+		hostID, c.Required, c.Reason, c.Since, c.NewestKernel, c.CheckedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("host %s has no inventory row yet", hostID)
+	}
+	return nil
 }
 
 // UpdateHostContainers writes only the container columns for a host.

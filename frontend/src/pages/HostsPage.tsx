@@ -30,14 +30,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addHostGroup, addHostUser, createHost, deleteHost, enrollHost, finishEnroll,
   getHost, getHostAccess, listHosts, listHostSoftware, nextWGAddress, refreshHostFacts,
-  removeHostGroup, removeHostUser, updateHost, setHostMaintenance, clearHostMaintenance, maintenanceActive,
+  removeHostGroup, removeHostUser, updateHost, setHostMaintenance, clearHostMaintenance, maintenanceActive, rebootSummary,
   clearHostKeyPins, listHostKeyPins, hostKeyMismatch,
   bulkRefreshHosts, bulkHostMaintenance, bulkHostTags, bulkEnrolLogging, listContainerImages,
   type LogEnrolResult,
 } from "../api/hosts";
 import { listVaultSecrets } from "../api/vault";
 import {
-  type EnrollmentResult, type EnrollParams, type Host, type HostInput,
+  type EnrollmentResult, type EnrollParams, type Host, type HostInput, type HostInventory,
   type ContainerImageScan,
 } from "../api/hosts";
 import { listGroups, listUsers } from "../api/admin";
@@ -73,6 +73,11 @@ const EMPTY_FORM: HostInput = {
 };
 
 const fmtDate = (value?: string): string => formatDateTime(value);
+
+
+function rebootTooltip(inv: HostInventory): string {
+  return `Installed updates take effect at the next boot. Reboot ${rebootSummary(inv)}`;
+}
 
 // SupportBundleButton downloads a host's diagnostics+logs .tar.gz. Generation
 // runs over SSH and takes a few seconds, so it shows a spinner and surfaces
@@ -851,6 +856,11 @@ export function HostsPage() {
             {maintenanceActive(params.row) && (
               <Tooltip title="In maintenance — alerts silenced">
                 <Chip size="small" label="maint" color="warning" variant="outlined" />
+              </Tooltip>
+            )}
+            {params.row.inventory?.rebootRequired && (
+              <Tooltip title={rebootTooltip(params.row.inventory)}>
+                <Chip size="small" label="reboot" color="info" variant="outlined" />
               </Tooltip>
             )}
           </Stack>
@@ -1914,6 +1924,7 @@ export function HostDetailsDialog({ host, onClose }: { host: Host | null; onClos
             ["Updates available", inv?.updatesAvailable != null
               ? `${inv.updatesAvailable}${inv.securityUpdates ? ` (${inv.securityUpdates} security)` : ""}`
               : ""] as [string, string | undefined],
+            ["Reboot", rebootSummary(inv)] as [string, string | undefined],
           ]),
           ["Facts collected", inv?.collectedAt ? fmtDate(inv.collectedAt) : ""],
         ]} />

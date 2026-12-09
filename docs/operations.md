@@ -232,6 +232,27 @@ cached package metadata (no extra SSH dials, no network refresh on the host). Vi
 via the **Details** (ⓘ) button on the **Hosts** page ("Updates available", shown as
 `N (M security)`). The AI assistant can answer about it too (below).
 
+## Pending reboots
+
+A kernel or C-library update takes effect only at the next boot, so a host that installed one
+and has not rebooted is still running the old code — with every vulnerability the update fixed —
+while its pending-update count says zero. Every 15 minutes (its own cadence, not the hourly facts
+pass) the monitor asks each Linux host three things:
+
+- whether **`/var/run/reboot-required`** exists (Debian/Ubuntu package hooks write it, with the
+  packages that asked in `reboot-required.pkgs`; plain Debian without `unattended-upgrades` or
+  `update-notifier` never does, so its absence proves nothing);
+- whether the **newest kernel in `/boot`** is newer than the running one — or, on a Proxmox host
+  with a pinned kernel (`proxmox-boot-tool kernel pin`), whether it is running the pin;
+- on RHEL-family hosts, what **`needs-restarting -r`** says.
+
+A pending reboot shows as a **reboot** chip in the Hosts list and a **Reboot** row in the host's
+details (with the reason and when the change was installed). The dashboard lists it under
+*Needs attention* — as information at first, and as a warning once it has waited **7 days**, when
+the **`host.reboot_pending`** notification fires (route it under Settings → Integrations →
+Notifications). It clears on the first check after the reboot. The AI assistant answers "which
+hosts need a reboot?" from the same data.
+
 ## Filtering by group
 
 The **Hosts** and **Terminals** pages have a **Filter by group** multi-select — pick one or more
