@@ -362,3 +362,19 @@ func TestCookieSecureFollowsThePublicURL(t *testing.T) {
 		t.Error("an explicit true must still win")
 	}
 }
+
+// A number too large for the field is refused, not wrapped.
+func TestParseRefusesOverflow(t *testing.T) {
+	d, _ := SettingDefByKey("auth.rate_limit_per_min")
+	if _, err := d.Parse("9223372036854775807"); err == nil {
+		t.Error("an int setting accepted a 64-bit value")
+	}
+	p, _ := SettingDefByKey("monitor.winrm_ports")
+	if _, err := p.Parse("5986,4294967297"); err == nil {
+		t.Error("a port list accepted a value past 32 bits")
+	}
+	up, _ := SettingDefByKey("jobs.max_upload_bytes")
+	if v, err := up.Parse("107374182400"); err != nil || v != int64(107374182400) {
+		t.Errorf("the int64 upload limit must still take 100 GiB: %v %v", v, err)
+	}
+}
