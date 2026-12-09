@@ -39,6 +39,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/auditfwd"
 	"github.com/kforbus3/provenance/backend/internal/auth"
 	"github.com/kforbus3/provenance/backend/internal/backup"
+	"github.com/kforbus3/provenance/backend/internal/backupcopy"
 	"github.com/kforbus3/provenance/backend/internal/bootstrap"
 	"github.com/kforbus3/provenance/backend/internal/ca"
 	"github.com/kforbus3/provenance/backend/internal/certificates"
@@ -150,6 +151,7 @@ type Server struct {
 	commandSvc   *command.Service
 	scheduler    *scheduler.Engine
 	backups      *backup.Service
+	backupCopy   *backupcopy.Copier
 	upgradeSvc   *upgrade.Service
 	auditFwd     *auditfwd.Forwarder
 	insights     *insights.Service
@@ -301,6 +303,10 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 	s.scheduler = scheduler.New(st, s.scanSvc, s.vulnScan, s.msrcSvc, s.playbookSvc, s.winscriptSvc, s.Notify, log)
 	s.scheduler.SetNetScan(s.netScan)
 	s.backups = backup.New(st, cfg, log)
+	// Every new backup is also copied to another machine when configured, so the
+	// backups do not share a disk with the database they protect.
+	s.backupCopy = backupcopy.New(st, s.backups, gateway, issuer, log)
+	s.backups.SetAfterCreate(s.backupCopy.AfterCreate)
 	s.upgradeSvc = upgrade.New(st, cfg, log, s.Hub, s.backups, version)
 	s.auditFwd = auditfwd.New(st, cfg, log)
 	s.insights = insights.New(st, log, cfg.MetricHistoryRetention)
@@ -318,6 +324,7 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 		alerts.ContainerSource(st, st),
 		alerts.RebootSource(st),
 		alerts.AptMirrorSource(st),
+		alerts.BackupCopySource(s.backups, s.backupCopy),
 	)
 	s.reportSched = reportsched.New(st, s.Notify, log)
 	s.rotator = credvault.NewRotator(st, gateway, cfg, log, s.Notify)
@@ -441,6 +448,7 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	go s.updateEngine.Run(ctx, s.isLeader)
 	go s.scheduler.Run(ctx)
 	go s.backups.Run(ctx, s.isLeader)
+	go s.backupCopy.Run(ctx, s.isLeader)
 	// Every five minutes, after a first monitor sweep has had time to collect
 	// metrics and container lists -- before that every host looks like it has none.
 	go s.alerts.Run(ctx, s.isLeader, 5*time.Minute, 10*time.Minute, func(err error) {
@@ -1427,6 +1435,7 @@ func (s *Server) registerRoutes(r chi.Router) {
 	vulnfix.Mount(r, deps, s.commandSvc, s.vulnScan)
 	// Whether the package mirrors the hosts install from keep up with upstream.
 	aptmirror.Mount(r, deps, s.aptMirror)
+	backupcopy.Mount(r, deps, s.backupCopy)
 	imaging.Mount(r, deps, s.imagingSvc)
 
 	notify.Mount(r, s.Auth, s.Notify)

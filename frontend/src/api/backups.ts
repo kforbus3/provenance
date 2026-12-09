@@ -12,6 +12,36 @@ export interface BackupPolicy {
   enabled: boolean;
   intervalHours: number;
   retentionCount: number;
+  // Where each backup is also copied. Omitting it in a save keeps the stored one.
+  offsite?: OffsitePolicy;
+}
+
+export interface OffsitePolicy {
+  enabled: boolean;
+  hostId: string;
+  path: string;
+  keep: number;
+}
+
+export interface OffsiteStatus {
+  lastAttemptAt?: string;
+  lastSuccessAt?: string;
+  lastCopied?: string;
+  lastSha256?: string;
+  host?: string;
+  path?: string;
+  copies?: number;
+  lastError?: string;
+  errorSince?: string;
+}
+
+export async function getOffsiteStatus(): Promise<OffsiteStatus> {
+  const { data } = await api.get<OffsiteStatus>("/api/v1/system/backups/offsite");
+  return data;
+}
+
+export async function copyOffsiteNow(): Promise<void> {
+  await api.post("/api/v1/system/backups/offsite/copy", {});
 }
 
 export async function listBackups(): Promise<{ backups: BackupInfo[]; dir: string }> {

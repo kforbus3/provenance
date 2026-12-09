@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kforbus3/provenance/backend/internal/backup"
+	"github.com/kforbus3/provenance/backend/internal/backupcopy"
 	"github.com/kforbus3/provenance/backend/internal/insights"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
@@ -418,5 +420,17 @@ func TestAMirrorAlertWaitsOutANormalSync(t *testing.T) {
 	}
 	if c := got["http://other.lan/|bookworm-security"]; c.Level != LevelWarning || !strings.Contains(c.Title, "check failing") {
 		t.Errorf("failing 13h: %+v", c)
+	}
+}
+
+func TestBackupCopyAlertsOnlyWhenCopiesAreOnAndFailing(t *testing.T) {
+	now := time.Now()
+	on := backup.Policy{IntervalHours: 24, Offsite: backup.OffsitePolicy{Enabled: true, Path: "/mnt/x"}}
+	if rep := backupCopyReport(now, backup.Policy{}, backupcopy.Status{}, nil); len(rep.Conditions) != 0 {
+		t.Fatalf("copies switched off raised %+v", rep.Conditions)
+	}
+	rep := backupCopyReport(now, on, backupcopy.Status{LastError: "reaching nas: timeout"}, nil)
+	if len(rep.Conditions) != 1 || rep.Conditions[0].Level != LevelCritical || !strings.Contains(rep.Conditions[0].Body, "timeout") {
+		t.Fatalf("never copied: %+v", rep.Conditions)
 	}
 }

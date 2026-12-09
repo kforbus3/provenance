@@ -510,6 +510,8 @@ A per-event **routing matrix** decides which events go to which channel. Events:
   (`host.reboot_pending`) — a condition alert, see below
 - Package mirror behind the official archive, or failing to compare
   (`apt.mirror_stale`) — a condition alert, see below
+- Backups not reaching their off-box copy target (`backup.offsite_failed`) — a
+  condition alert, see below and §11
 
 A **throttle** (minutes) suppresses repeats of the same event (e.g. a flapping
 host). Each channel has a **Send test** button.
@@ -534,6 +536,7 @@ What counts:
 | `container.unhealthy` | failing its healthcheck, or dead | in a restart loop |
 | `host.reboot_pending` | an installed kernel or core library has waited 7 days for a reboot | — |
 | `apt.mirror_stale` | a package behind upstream for 30 h, or comparisons failing for 12 h | behind for 72 h |
+| `backup.offsite_failed` | the last copy failed, or the newest backup is 2 h old and not copied | no copy for three backup intervals |
 
 A container that has **exited** is not alerted on, even though the Containers page
 lists it: a stack stopped on purpose exits with 137 or 143, which one reading
@@ -576,10 +579,24 @@ the backup directory.
   **retention count** (older backups are pruned).
 - **Restore** is an offline one-liner shown in the UI:
   `openssl enc -d … | psql`.
+- **Off-box copies** (same page): pick an enrolled Linux host and a directory, and
+  every new backup is also copied there over Provenance's own SSH — no new
+  credential. The file is streamed to a temporary name, renamed, and its SHA-256
+  computed on the target and compared with the local one; a mismatch removes the
+  copy and fails. The HMAC tag travels with it, the directory is created mode
+  0700, and the target keeps its own retention (**Keep there**, default the local
+  count; only files named exactly like backups are ever pruned). A failed copy is
+  retried hourly, **Copy latest now** copies on demand, and the outcome is shown on
+  the card, on **System → Health** ("Backup copies"), audited
+  (`backup.offsite_copy` / `backup.offsite_copy_failed`), and notified as
+  `backup.offsite_failed` — a warning when a copy fails or the newest backup is two
+  hours old and not copied, critical after three backup intervals with none.
+  While copies are off, Health shows a warning: the only backups share a disk with
+  the database.
 
 | Variable | Default / behavior |
 |----------|--------------------|
-| `PROV_BACKUP_DIR` | `/var/lib/prov/backups` — **map to off-host storage** |
+| `PROV_BACKUP_DIR` | `/var/lib/prov/backups` — local; turn on **off-box copies** (or map it to off-host storage) |
 | `PROV_BACKUP_PASSPHRASE` | encrypts backups; **falls back to `PROV_CA_PASSPHRASE`**. Keep a copy **OFF the server** — without it, backups are unrecoverable |
 
 > The authoritative recovery + break-glass runbook is

@@ -15,6 +15,7 @@ import { downloadBackup } from "../api/system";
 import { UpdatesCard } from "./settings/UpdatesCard";
 import { SupportBundleCard } from "./settings/SupportBundleCard";
 import { AptMirrorsCard } from "./settings/AptMirrorsCard";
+import { OffsiteBackupCard } from "./settings/OffsiteBackupCard";
 import {
   getNotifications, listEventTypes, saveNotifications, testNotification,
   type NotificationConfig,
@@ -146,6 +147,7 @@ export function SettingsPage() {
               <UpdatesCard />
               <SupportBundleCard />
               <BackupCard />
+              <OffsiteBackupCard />
               <Typography variant="h6" sx={{ mt: 1 }}>Advanced — raw settings</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                 Direct view of the underlying settings store. Prefer the forms above; edit the raw
@@ -1437,8 +1439,8 @@ function BackupCard() {
       <Typography variant="h6">Backup &amp; Restore</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5 }}>
         Encrypted database backups (pg_dump + AES-256). Backups are stored under{" "}
-        <code>{list?.dir ?? "the backup directory"}</code> — map that to off-host storage (NFS,
-        external disk, or an rsync target) so a lost host doesn't take the backups with it.
+        <code>{list?.dir ?? "the backup directory"}</code>, beside the database — turn on{" "}
+        <strong>Off-box copies</strong> below so a lost host doesn't take the backups with it.
       </Typography>
 
       {/* Scheduled policy */}

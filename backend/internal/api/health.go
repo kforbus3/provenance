@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/kforbus3/provenance/backend/internal/aptmirror"
+	"github.com/kforbus3/provenance/backend/internal/backup"
+	"github.com/kforbus3/provenance/backend/internal/backupcopy"
 	"github.com/kforbus3/provenance/backend/internal/httpx"
 )
 
@@ -88,6 +90,17 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
 		add("Backups", "warn", "scheduled but none produced yet")
 	default:
 		add("Backups", "warn", "no backups yet — enable scheduled backups in Settings")
+	}
+
+	// Off-box copies: whether the backups exist anywhere but beside the database.
+	{
+		var newest *backup.Info
+		if len(backups) > 0 {
+			newest = &backups[0]
+		}
+		lv, detail := backupcopy.Verdict(time.Now(), policy, s.backupCopy.LoadStatus(ctx), newest)
+		st := map[string]string{"ok": "ok", "warning": "warn", "critical": "error", "off": "warn"}[lv]
+		add("Backup copies", st, detail)
 	}
 
 	// Package mirrors the fleet installs from, against the official archive. A
