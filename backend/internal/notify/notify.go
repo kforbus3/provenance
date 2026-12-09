@@ -78,6 +78,9 @@ const (
 	// Every pending-update count is read from that mirror, so a stale one makes
 	// the fleet look patched.
 	EventAptMirrorStale = "apt.mirror_stale"
+	// Backups are not reaching the machine they are copied to, so the only copies
+	// share a disk with the database they protect.
+	EventBackupCopyFailed = "backup.offsite_failed"
 )
 
 // AllEventTypes is the catalogue surfaced in the settings UI (key + label). The
@@ -113,6 +116,7 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventContainerUnhealthy, "Container crash-looping or failing its healthcheck (and when it recovers)"},
 	{EventHostRebootPending, "Host has waited over a week for a reboot to apply installed updates"},
 	{EventAptMirrorStale, "Package mirror behind the official archive, or failing to compare"},
+	{EventBackupCopyFailed, "Backups not reaching their off-box copy target"},
 }
 
 const settingKey = "notifications"

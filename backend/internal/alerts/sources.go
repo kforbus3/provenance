@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kforbus3/provenance/backend/internal/aptmirror"
+	"github.com/kforbus3/provenance/backend/internal/backup"
+	"github.com/kforbus3/provenance/backend/internal/backupcopy"
 	"github.com/kforbus3/provenance/backend/internal/insights"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
@@ -320,4 +322,52 @@ func aptMirrorReport(now time.Time, list []store.AptMirrorCheck) Report {
 		})
 	}
 	return rep
+}
+
+// BackupPolicy and BackupCopyStatus are what BackupCopySource reads.
+type BackupPolicy interface {
+	LoadPolicy(ctx context.Context) backup.Policy
+	List(ctx context.Context) ([]backup.Info, error)
+}
+
+// BackupCopyStatus is the copier's last recorded outcome.
+type BackupCopyStatus interface {
+	LoadStatus(ctx context.Context) backupcopy.Status
+}
+
+// BackupCopySource raises backup.offsite_failed from backupcopy.Verdict: a
+// warning when the last copy failed or the newest backup is two hours old and
+// not copied, critical when nothing has been copied for three backup intervals.
+// Nothing while copies are switched off: that is a choice, shown on the Health
+// page, not an incident.
+func BackupCopySource(b BackupPolicy, c BackupCopyStatus) Source {
+	return Source{
+		Name:      "backupcopy",
+		EventType: notify.EventBackupCopyFailed,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			items, err := b.List(ctx)
+			if err != nil {
+				return Report{}, err
+			}
+			var newest *backup.Info
+			if len(items) > 0 {
+				newest = &items[0]
+			}
+			return backupCopyReport(time.Now(), b.LoadPolicy(ctx), c.LoadStatus(ctx), newest), nil
+		},
+	}
+}
+
+func backupCopyReport(now time.Time, pol backup.Policy, st backupcopy.Status, newest *backup.Info) Report {
+	lv, detail := backupcopy.Verdict(now, pol, st, newest)
+	if lv != LevelWarning && lv != LevelCritical {
+		return Report{}
+	}
+	return Report{Conditions: []Condition{{
+		Subject: "offsite",
+		Level:   lv,
+		Title:   "Provenance backups are not reaching their off-box copy",
+		Body: detail + ". Until they do, the only backups share a disk with the database " +
+			"they would be needed to restore.",
+	}}}
 }

@@ -70,6 +70,18 @@ schema migrations apply automatically on startup; deploy notes call out anything
 - Indexes are read as gzip, xz or plain — Debian's security archive lists the plain index and
   serves only `.xz` — and an index that parses to nothing is an error, never "up to date".
 
+### Backups are copied to another machine
+
+- **Backups no longer have to share a disk with the database.** Settings → Backup & Restore →
+  *Off-box copies* names an enrolled host and a directory; every new backup is copied there over
+  Provenance's own SSH, verified by SHA-256 on the target (a mismatch removes the copy), with its
+  HMAC tag, under the target's own retention.
+- A failed copy is retried hourly; **Copy latest now** copies on demand.
+- **System → Health** gains *Backup copies* — a warning while copies are off — and
+  **`backup.offsite_failed`** notifies when copies fail or fall behind.
+- Saving the backup schedule without the new `offsite` section keeps the stored target, so the
+  older form cannot switch copies off.
+
 ### Security updates
 
 - **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.

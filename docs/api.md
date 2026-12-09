@@ -1000,6 +1000,8 @@ authenticates via a `token` query param so the browser can fetch it directly.
 | GET | `/api/v1/system/backups/{name}?token=<accessToken>` | `System.Configure` (token) |
 | GET | `/api/v1/system/backup-policy` | `System.Configure` |
 | PUT | `/api/v1/system/backup-policy` | `System.Configure` |
+| GET | `/api/v1/system/backups/offsite` | `System.Configure` |
+| POST | `/api/v1/system/backups/offsite/copy` | `System.Configure` |
 | GET | `/api/v1/system/jobs` | `System.Configure` |
 | GET | `/api/v1/system/backup` | `System.Configure` |
 | GET | `/api/v1/system/health` | `System.Configure` |
@@ -1014,8 +1016,14 @@ authenticates via a `token` query param so the browser can fetch it directly.
 (`application/octet-stream`, token-authenticated).
 
 **`GET /system/backup-policy`** / **`PUT /system/backup-policy`** → the automatic
-backup schedule (`{ enabled, intervalHours, … }`, stored under the
-`backup_policy` setting).
+backup schedule (`{ enabled, intervalHours, retentionCount, offsite: { enabled,
+hostId, path, keep } }`, stored under the `backup_policy` setting). A `PUT` without
+`offsite` keeps the stored off-box target.
+
+**`GET /system/backups/offsite`** → the last off-box copy's outcome: `{ lastAttemptAt,
+lastSuccessAt, lastCopied, lastSha256, host, path, copies, lastError, errorSince }`.
+**`POST /system/backups/offsite/copy`** copies the newest backup now (`202`; `409`
+when off-box copies are off).
 
 **`GET /system/jobs`** → `{ "schedulers": [ … ], "enrollmentJobs": [ … ] }`
 (background-scheduler snapshot + recent enrollment jobs). **`GET /system/backup`**

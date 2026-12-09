@@ -40,8 +40,11 @@ database, protected by `PROV_CA_PASSPHRASE`.
 Provenance's **database backup is the encrypted `pg_dump | openssl` artifact** managed
 under **Settings → Backup & Restore** and documented step-by-step in
 [break-glass.md](./break-glass.md): enable scheduling + retention, get the files
-**off the host** (map `PROV_BACKUP_DIR` to off-host storage or rsync the
-directory elsewhere), and rehearse the decrypt/restore. Do **not** treat an ad-hoc
+**off the host** — turn on **Off-box copies** on the same page (each backup is
+copied to an enrolled host and verified by SHA-256), or map `PROV_BACKUP_DIR` to
+off-host storage — and rehearse the decrypt/restore. To restore from a copy, fetch
+the newest `prov-backup-*.sql.enc` (and its `.hmac`) from the target directory and
+follow the restore steps below. Do **not** treat an ad-hoc
 plain `pg_dump` as your backup path — it omits encryption, scheduling, and
 retention.
 

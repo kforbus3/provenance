@@ -48,6 +48,20 @@ type Policy struct {
 	Enabled        bool `json:"enabled"`
 	IntervalHours  int  `json:"intervalHours"`
 	RetentionCount int  `json:"retentionCount"`
+	// Offsite copies each new backup to another machine (package backupcopy).
+	Offsite OffsitePolicy `json:"offsite"`
+}
+
+// OffsitePolicy says where backups are copied so they do not share a disk with
+// the database they protect. The target is an enrolled host, reached over
+// Provenance's own SSH: no new credential, no new protocol.
+type OffsitePolicy struct {
+	Enabled bool   `json:"enabled"`
+	HostID  string `json:"hostId"`
+	// Path is an absolute directory on that host.
+	Path string `json:"path"`
+	// Keep is how many copies to keep there (0 = the local retention count).
+	Keep int `json:"keep"`
 }
 
 // Info describes a stored backup file.
@@ -63,7 +77,23 @@ type Service struct {
 	cfg   *config.Config
 	log   *slog.Logger
 	mu    sync.Mutex // serialize backup creation
+
+	afterCreate func(ctx context.Context, info Info)
 }
+
+// SetAfterCreate registers what runs once a backup has been written -- the
+// off-box copy. It runs in the background, so a manual backup returns as soon as
+// the file exists and the copy reports through its own status.
+func (s *Service) SetAfterCreate(fn func(ctx context.Context, info Info)) { s.afterCreate = fn }
+
+// FilePrefix and FileSuffix bracket every backup file name; HMACSuffix names its
+// detached tag. Exported so a copy elsewhere is recognised (and pruned) by the
+// same rule as the local files.
+const (
+	FilePrefix = filePrefix
+	FileSuffix = fileSuffix
+	HMACSuffix = hmacSuffix
+)
 
 func New(st *store.Store, cfg *config.Config, log *slog.Logger) *Service {
 	return &Service{store: st, cfg: cfg, log: log}
@@ -249,7 +279,11 @@ func (s *Service) Create(ctx context.Context) (*Info, error) {
 		return nil, err
 	}
 	s.log.Info("backup created", "name", name, "size", fi.Size())
-	return &Info{Name: name, Size: fi.Size(), CreatedAt: fi.ModTime()}, nil
+	info := &Info{Name: name, Size: fi.Size(), CreatedAt: fi.ModTime()}
+	if s.afterCreate != nil {
+		go s.afterCreate(context.WithoutCancel(ctx), *info)
+	}
+	return info, nil
 }
 
 // List returns stored backups, newest first.
