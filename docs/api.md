@@ -648,6 +648,8 @@ viewing scans require `Host.Scan`; CVE-database management requires
 | GET | `/api/v1/vuln-scans/latest` | `Host.Scan` |
 | GET | `/api/v1/vuln-scans/{id}` | `Host.Scan` |
 | GET | `/api/v1/vuln-scans/{id}/sbom` | `Host.Scan` |
+| GET | `/api/v1/vuln-scans/{id}/fix-plan` | `Host.Scan` |
+| POST | `/api/v1/vuln-scans/{id}/fix-plan/apply` | `Command.Run` + `Host.Sudo` |
 | GET | `/api/v1/vuln-scans/latest/sbom?hostId=` | `Host.Scan` |
 | GET | `/api/v1/vuln-scans/db` | `Host.Scan` |
 | POST | `/api/v1/vuln-scans/db/update` | `System.Configure` |
@@ -657,6 +659,8 @@ viewing scans require `Host.Scan`; CVE-database management requires
 - **`GET /vuln-scans?hostId=`** — recent scans for a host.
 - **`GET /vuln-scans/latest`** — fleet roll-up: latest completed scan per host (max CVSS + critical/high/medium counts).
 - **`GET /vuln-scans/{id}`** — one scan plus its findings. Each finding: CVE id, package, installed vs. fixed version, severity, CVSS score, vector, data source, description.
+- **`GET /vuln-scans/{id}/fix-plan`** — which of the host's pending updates fix which of this scan's findings: `{ fixable, fixedByUpdates, kernelCves, notOffered, orphaned, packages: [{ name, toVersion, security, cves, critical, high, kernel, companion }], rebootAfter, rebootPending, packageManager, command, note }`. `command` is the exact script Apply runs; empty (with `note`) when there is nothing to apply or the host's package manager is unknown.
+- **`POST /vuln-scans/{id}/fix-plan/apply`** — `{ "packages": [ … ] }` (the list the operator confirmed) → `202 { runId, plan }`; poll `GET /command-runs/{runId}`. `409` with the current `plan` when the confirmed list no longer matches it; `403` without `Host.Sudo`.
 - **`GET /vuln-scans/{id}/sbom`** — the software bill of materials that scan collected, as a CycloneDX 1.5 JSON download (`application/vnd.cyclonedx+json`). `404` when the scan predates inventory capture or the host has neither dpkg nor rpm.
 - **`GET /vuln-scans/latest/sbom?hostId=`** — the host's most recent SBOM, same format. This is the one to use for "give me a bill of materials for this system".
 

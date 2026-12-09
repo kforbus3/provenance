@@ -217,3 +217,51 @@ export async function downloadScanSbom(scanId: string): Promise<void> {
 function saveSbom(data: BlobPart, headers: Record<string, unknown>, fallback: string) {
   saveResponse(data, "application/vnd.cyclonedx+json", headers, fallback);
 }
+
+// A fix plan: which of a host's pending updates fix which of its findings, and
+// the script that installs exactly those (see backend package vulnfix).
+export interface FixPlanPackage {
+  name: string;
+  toVersion: string;
+  security: boolean;
+  cves: number;
+  critical: number;
+  high: number;
+  kernel?: boolean;
+  // Why a package with no CVE of its own is included (the new kernel's headers).
+  companion?: string;
+}
+
+export interface FixPlan {
+  scanId: string;
+  hostId: string;
+  hostname: string;
+  scannedAt: string;
+  fixable: number;
+  fixedByUpdates: number;
+  kernelCves: number;
+  notOffered: number;
+  orphaned: number;
+  packages: FixPlanPackage[];
+  rebootAfter: boolean;
+  rebootPending: boolean;
+  rebootReason?: string;
+  updatesCheckedAt?: string;
+  packageManager: "apt" | "dnf" | "";
+  command?: string;
+  note?: string;
+}
+
+export async function getFixPlan(scanId: string): Promise<FixPlan> {
+  const { data } = await api.get<FixPlan>(`/api/v1/vuln-scans/${scanId}/fix-plan`);
+  return data;
+}
+
+// Applies the plan. `packages` is the list the operator confirmed; the server
+// refuses (409) if the plan has changed since, so nothing unreviewed is installed.
+export async function applyFixPlan(scanId: string, packages: string[]): Promise<{ runId: string; plan: FixPlan }> {
+  const { data } = await api.post<{ runId: string; plan: FixPlan }>(
+    `/api/v1/vuln-scans/${scanId}/fix-plan/apply`, { packages },
+  );
+  return data;
+}

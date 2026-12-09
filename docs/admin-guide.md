@@ -1124,6 +1124,33 @@ On a patched Debian host the split is roughly 60% `not-fixed` / 40% `wont-fix` w
   repeats the CVE; the roll-up counts the CVE once, and the findings drill-down
   groups on the source package by default.
 
+### Fix plan: from findings to installed updates
+
+Opening a host's findings shows a **Fix plan** above the list: which of the host's
+pending updates fix how many of the fixable CVEs, and an **Apply** button that
+installs exactly those packages.
+
+- A finding counts as fixed by an update only when the pending build **reaches the
+  fixed version** (compared in dpkg order on apt hosts) — a mirror a day behind can
+  offer a newer build that is still older than the fix.
+- **Kernel CVEs are attributed to the kernel image** (`linux-image-amd64`, or
+  `kernel`/`kernel-core`), not to the helper they are filed under (see below). The
+  helper is updated alongside so the finding clears, and the matching
+  **`linux-headers-*`** package is included so DKMS modules (the NVIDIA driver, for
+  one) are rebuilt for the new kernel. The kernel takes effect only after a reboot,
+  which Apply does **not** do; the host's *reboot* chip shows it until then.
+- CVEs no pending update reaches are counted as **not offered** (held, no-DSA, not on
+  the mirror yet, or a release upgrade away); orphaned packages as **orphaned**.
+- **Apply** needs `Command.Run` and `Host.Sudo` (or super administrator), host
+  access, and a pass from the access policies. It refreshes the package lists, skips
+  anything on hold, installs only the listed packages (`apt-get install --only-upgrade`
+  or `dnf upgrade` — never a full upgrade), and runs through the ad-hoc command runner,
+  so the output is in **Automation → Ad-hoc command** history and the audit log
+  records `vuln.fix_apply`. If the pending list changed after the plan was shown, the
+  request is refused and the new plan is displayed instead.
+- Afterwards the host's facts are marked stale (re-read on the next sweep) and a new
+  vulnerability scan starts.
+
 ### Kernel CVEs and source-package attribution
 
 Distribution CVE trackers key on the **source** package, so grype resolves each

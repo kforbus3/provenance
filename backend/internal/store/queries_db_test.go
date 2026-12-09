@@ -111,6 +111,7 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"LatestVulnCVEsForHost", func() error { _, _, err := s.LatestVulnCVEsForHost(ctx, id); return err }},
 		{"ListAlertStates", func() error { _, err := s.ListAlertStates(ctx); return err }},
 		{"DeleteAlertState", func() error { return s.DeleteAlertState(ctx, "disk:"+id.String()) }},
+		{"MarkInventoryStale", func() error { _ = s.MarkInventoryStale(ctx, id); return nil }},
 		{"QueryHostsForAssistantReboot", func() error {
 			yes := true
 			_, err := s.QueryHostsForAssistant(ctx, HostQuery{RebootRequired: &yes, IsSuperAdmin: true})
