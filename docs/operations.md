@@ -232,6 +232,33 @@ cached package metadata (no extra SSH dials, no network refresh on the host). Vi
 via the **Details** (ⓘ) button on the **Hosts** page ("Updates available", shown as
 `N (M security)`). The AI assistant can answer about it too (below).
 
+## Package mirror freshness
+
+Every host's pending-update count is read from the indexes its apt mirror serves. A mirror that
+stops refreshing makes the whole fleet look patched — nothing is pending because nothing new ever
+arrives — and its own sync job can go on reporting success while it happens.
+
+So Provenance checks the mirrors themselves. Every six hours the monitor records which package
+indexes each host reads (`apt-get indextargets`); every three hours the backend fetches each mirror
+suite's `Packages` indexes and the **official archive's** (over HTTPS) and lists the packages the
+mirror serves at an older version, each with when it was first seen behind:
+
+- the official archive is chosen from the suite name — `<codename>`, `-updates`, `-backports` →
+  `deb.debian.org/debian`, `-security` → `security.debian.org/debian-security`, and the Ubuntu
+  equivalents — and can be overridden per suite (or set to empty to skip it) under
+  **Settings → Infrastructure → Package mirror freshness**;
+- only mirrors whose `Release` file says `Origin: Debian` / `Ubuntu` are compared, so a vendor
+  repository that reuses a codename (Docker's `trixie`) is skipped, with the reason shown;
+- packages the mirror does not carry at all are ignored — a filtered mirror is not a stale one;
+- when neither side has republished since the last comparison, only the two `Release` files are
+  fetched.
+
+**System → Health** shows one row per suite ("current with upstream (2,598 packages compared)" or
+"3 package(s) behind upstream for 31 h: openssl 3.5.1-1 < 3.5.4-1, …"), and the
+**`apt.mirror_stale`** notification fires once a package has been behind for **30 hours** (a missed
+nightly sync; critical at 72) or comparisons have failed for 12. The settings card has **Check now**
+and an off switch.
+
 ## Pending reboots
 
 A kernel or C-library update takes effect only at the next boot, so a host that installed one

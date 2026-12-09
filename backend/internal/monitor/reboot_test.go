@@ -147,3 +147,25 @@ func TestTheRebootCheckDoesNotWaitForTheInventoryGate(t *testing.T) {
 }
 
 func unixStr(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestAptSourcesAreReadFromIndextargets(t *testing.T) {
+	out := "http://repo.homenet.com/|trixie-security|main|amd64\n" +
+		"http://repo.homenet.com/|trixie|main|amd64\n" +
+		"http://repo.homenet.com/|trixie|main|amd64\n" + // duplicate
+		"https://download.docker.com/linux/debian|trixie|stable|amd64\n" + // no trailing slash
+		"file:/srv/local|./|main|amd64\n" + // not a mirror
+		"DONE\n"
+	src, ok := parseAptSources(out)
+	if !ok || len(src) != 3 {
+		t.Fatalf("sources = %+v ok=%v", src, ok)
+	}
+	if src[2].URI != "https://download.docker.com/linux/debian/" {
+		t.Fatalf("URI not normalised: %q", src[2].URI)
+	}
+	if got, ok := parseAptSources("DONE\n"); !ok || got == nil || len(got) != 0 {
+		t.Fatalf("a host without apt must record an empty list, got %+v ok=%v", got, ok)
+	}
+	if _, ok := parseAptSources("http://x/|trixie|main|amd64\n"); ok {
+		t.Fatal("an answer without DONE was accepted")
+	}
+}

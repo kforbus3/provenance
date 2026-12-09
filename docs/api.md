@@ -1004,6 +1004,9 @@ authenticates via a `token` query param so the browser can fetch it directly.
 | GET | `/api/v1/system/backup` | `System.Configure` |
 | GET | `/api/v1/system/health` | `System.Configure` |
 | GET | `/api/v1/system/alerts` | `System.Configure` |
+| GET | `/api/v1/system/apt-mirrors` | `System.Configure` |
+| PUT | `/api/v1/system/apt-mirrors/settings` | `System.Configure` |
+| POST | `/api/v1/system/apt-mirrors/check` | `System.Configure` |
 
 **`GET /system/backups`** → `{ "backups": [ … ], "dir": "<BackupDir>", "count": n }`.
 **`POST /system/backups`** → creates an encrypted backup → `201` with its info.
@@ -1041,6 +1044,14 @@ timeout so one slow dependency can't stall the report.
 ```
 `notifiedLevel` is `""` until a notification has actually gone to a channel;
 `absentSince` is set while a condition is clearing (it resolves after 15 minutes).
+
+**`GET /system/apt-mirrors`** → `{ settings: { disabled, upstreams }, suites: [ { mirrorUri, suite,
+components, archs, hosts, upstream, upstreamOverridden, skip } ], checks: [ { mirrorUri, suite,
+upstreamUri, checkedAt, mirrorDate, upstreamDate, compared, outdated, behind: [ { package, mirror,
+upstream, firstSeen } ], behindSince, error, errorSince } ], running }` — the mirror suites the hosts
+read and the last comparison of each with the official archive. **`PUT /system/apt-mirrors/settings`**
+saves `{ disabled, upstreams: { "<mirror uri>|<suite>": "<upstream base URL or empty to skip>" } }`.
+**`POST /system/apt-mirrors/check`** starts a comparison now (`202`; `409` while one is running).
 
 ---
 

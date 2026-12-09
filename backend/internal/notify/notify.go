@@ -73,6 +73,11 @@ const (
 	// kernel or core library. Until then it runs the old code -- with every
 	// vulnerability the update fixed -- while its pending-update count says zero.
 	EventHostRebootPending = "host.reboot_pending"
+	// A package mirror the fleet installs from is serving older versions than the
+	// official archive -- past a night's sync -- or cannot be compared with it.
+	// Every pending-update count is read from that mirror, so a stale one makes
+	// the fleet look patched.
+	EventAptMirrorStale = "apt.mirror_stale"
 )
 
 // AllEventTypes is the catalogue surfaced in the settings UI (key + label). The
@@ -107,6 +112,7 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventHostDisk, "Host disk low or filling up (and when it clears)"},
 	{EventContainerUnhealthy, "Container crash-looping or failing its healthcheck (and when it recovers)"},
 	{EventHostRebootPending, "Host has waited over a week for a reboot to apply installed updates"},
+	{EventAptMirrorStale, "Package mirror behind the official archive, or failing to compare"},
 }
 
 const settingKey = "notifications"

@@ -226,12 +226,13 @@ func (s *Store) attachHostDetailsBatch(ctx context.Context, hosts []*models.Host
 			network_mounts, mounts_checked_at, COALESCE(virtualisation,''),
 			containers, containers_checked_at, COALESCE(containers_status,''),
 			COALESCE(containers_detail,''),
-			reboot_required, reboot_reason, reboot_required_since, newest_kernel, reboot_checked_at
+			reboot_required, reboot_reason, reboot_required_since, newest_kernel, reboot_checked_at,
+			apt_sources, apt_sources_checked_at
 		FROM host_inventory WHERE host_id = ANY($1)`, ids); err == nil {
 		for rows.Next() {
 			var hid uuid.UUID
 			var inv models.HostInventory
-			var updatePkgs, obsoletePkgs, ports, mounts, containers []byte
+			var updatePkgs, obsoletePkgs, ports, mounts, containers, aptSources []byte
 			if rows.Scan(&hid, &inv.OSName, &inv.OSVersion, &inv.KernelVersion, &inv.Architecture,
 				&inv.SSHVersion, &inv.CPUCount, &inv.MemoryMB, &inv.CollectedAt,
 				&inv.UpdatesAvailable, &inv.SecurityUpdates, &inv.UpdatesCheckedAt, &updatePkgs, &obsoletePkgs,
@@ -240,8 +241,11 @@ func (s *Store) attachHostDetailsBatch(ctx context.Context, hosts []*models.Host
 				&containers, &inv.ContainersCheckedAt, &inv.ContainersStatus,
 				&inv.ContainersDetail,
 				&inv.RebootRequired, &inv.RebootReason, &inv.RebootRequiredSince, &inv.NewestKernel,
-				&inv.RebootCheckedAt) != nil {
+				&inv.RebootCheckedAt, &aptSources, &inv.AptSourcesCheckedAt) != nil {
 				continue
+			}
+			if len(aptSources) > 0 {
+				_ = json.Unmarshal(aptSources, &inv.AptSources)
 			}
 			if len(mounts) > 0 {
 				_ = json.Unmarshal(mounts, &inv.NetworkMounts)
@@ -782,6 +786,29 @@ func (s *Store) MarkInventoryStale(ctx context.Context, hostID uuid.UUID) error 
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("host %s has no inventory row", hostID)
+	}
+	return nil
+}
+
+// UpdateHostAptSources records which package indexes a host's apt reads,
+// through its own narrow write and timestamp (see UpdateHostReboot for why).
+// A nil list is stored as an empty one: the collection ran and found no apt.
+func (s *Store) UpdateHostAptSources(ctx context.Context, hostID uuid.UUID, sources []models.AptSource, at time.Time) error {
+	if sources == nil {
+		sources = []models.AptSource{}
+	}
+	raw, err := json.Marshal(sources)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE host_inventory SET apt_sources = $2, apt_sources_checked_at = $3
+		WHERE host_id = $1`, hostID, raw, at)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("host %s has no inventory row yet", hostID)
 	}
 	return nil
 }

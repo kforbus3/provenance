@@ -57,7 +57,7 @@ No GPL, LGPL or AGPL code is compiled into any Provenance binary.
 |---|---|
 | Apache-2.0 | 40 |
 | MIT | 26 |
-| BSD-3-Clause | 22 |
+| BSD-3-Clause | 23 |
 | BSD-2-Clause | 4 |
 | MPL-2.0 | 4 (listed above) |
 | ISC | 1 |

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kforbus3/provenance/backend/internal/aptmirror"
 	"github.com/kforbus3/provenance/backend/internal/insights"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
@@ -269,6 +270,53 @@ func rebootReport(now time.Time, all []models.Host) Report {
 				"and is still running the old code.", h.Hostname, inv.RebootReason,
 				inv.RebootRequiredSince.UTC().Format("2006-01-02")),
 			HostID: &id,
+		})
+	}
+	return rep
+}
+
+// AptMirrorLister is the store call AptMirrorSource reads.
+type AptMirrorLister interface {
+	ListAptMirrorChecks(ctx context.Context) ([]store.AptMirrorCheck, error)
+}
+
+// AptMirrorSource raises apt.mirror_stale from the mirror-freshness check
+// (package aptmirror): a warning once packages have been behind upstream for 30
+// hours, critical at 72, and a warning when comparisons have failed for 12.
+func AptMirrorSource(st AptMirrorLister) Source {
+	return Source{
+		Name:      "aptmirror",
+		EventType: notify.EventAptMirrorStale,
+		Evaluate: func(ctx context.Context) (Report, error) {
+			list, err := st.ListAptMirrorChecks(ctx)
+			if err != nil {
+				return Report{}, err
+			}
+			return aptMirrorReport(time.Now(), list), nil
+		},
+	}
+}
+
+func aptMirrorReport(now time.Time, list []store.AptMirrorCheck) Report {
+	var rep Report
+	for _, c := range list {
+		lv, detail := aptmirror.Status(now, c)
+		if lv == "ok" {
+			continue
+		}
+		title := detail
+		if i := strings.Index(detail, ": "); i > 0 {
+			title = detail[:i] + ": mirror behind upstream"
+			if c.Error != "" && (c.Outdated == 0 || strings.Contains(detail, "has failed")) {
+				title = detail[:i] + ": mirror check failing"
+			}
+		}
+		rep.Conditions = append(rep.Conditions, Condition{
+			Subject: c.MirrorURI + "|" + c.Suite,
+			Level:   lv,
+			Title:   title,
+			Body: detail + " Pending-update counts on the hosts that read this mirror cannot " +
+				"include what it has not picked up.",
 		})
 	}
 	return rep

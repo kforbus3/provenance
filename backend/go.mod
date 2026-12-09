@@ -28,6 +28,7 @@ require (
 	github.com/prometheus/client_golang v1.20.5
 	github.com/russellhaering/gosaml2 v0.11.0
 	github.com/russellhaering/goxmldsig v1.6.0
+	github.com/ulikunitz/xz v0.5.18
 	github.com/wwt/guac v1.3.2
 	go.mongodb.org/mongo-driver v1.17.7
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.70.0

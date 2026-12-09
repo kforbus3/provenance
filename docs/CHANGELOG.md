@@ -53,6 +53,23 @@ schema migrations apply automatically on startup; deploy notes call out anything
   shown. Afterwards the host's facts are refreshed and a new scan starts.
 - `GET /api/v1/vuln-scans/{id}/fix-plan`, `POST …/fix-plan/apply`.
 
+### Package mirrors are checked against the official archive
+
+- **A stale apt mirror is now visible.** Every pending-update count comes from the mirror a host
+  installs from, so a mirror that stops refreshing makes the fleet look patched while its sync
+  job reports success. Every three hours each mirror suite the hosts read is compared, package by
+  package, with the official archive over HTTPS; what is behind is listed with when it was first
+  seen behind (migration 0123).
+- **Zero configuration**: the monitor records each host's apt indexes (`apt-get indextargets`,
+  every 6 hours), and the upstream is chosen from the suite name (overridable per suite). Only
+  mirrors whose Release file says `Origin: Debian`/`Ubuntu` are compared; vendor repositories
+  reusing a codename are skipped with the reason.
+- **System → Health** shows each suite; **`apt.mirror_stale`** fires after 30 hours behind
+  (critical at 72) or 12 hours of failed comparisons. **Settings → Infrastructure → Package mirror
+  freshness** lists the suites, their upstreams and verdicts, with *Check now*.
+- Indexes are read as gzip, xz or plain — Debian's security archive lists the plain index and
+  serves only `.xz` — and an index that parses to nothing is an error, never "up to date".
+
 ### Security updates
 
 - **Go 1.26.11** (from 1.26.10): GO-2026-6859 in `net/http`.
