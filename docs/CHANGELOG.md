@@ -5,6 +5,30 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Alerts for disks and containers, sent when something changes
+
+- **`host.disk`** — a host's tightest filesystem is low (warning ≤ 15% free, critical ≤ 5%)
+  or projected to fill within 14 days (critical within 3). The dashboard has drawn these
+  cards for a long time; nothing sent them anywhere, so a disk filled on a host nobody had
+  open.
+- **`container.unhealthy`** — a container in a restart loop (critical), failing its
+  healthcheck, or dead, for at least 10 minutes. Exited containers are not alerted on: a
+  stack stopped on purpose exits 137/143, which cannot be told apart from a crash.
+- **Announced on change only**: new, escalated to critical, a daily reminder while still
+  critical, and resolved after 15 minutes gone. State is kept in the database (migration
+  0121), so a backend restart does not re-send everything.
+- **A maintenance window or an offline host neither resolves nor re-raises** an alert.
+- **Nothing is recorded as sent unless it could be**: routing the event later still
+  announces conditions that started before.
+- **System → Health → Active alerts** lists what is being tracked and whether it went out.
+  `GET /api/v1/system/alerts` (System.Configure) serves the same list.
+- Both events are **off until routed** in Settings → Integrations → Notifications, like
+  every other event.
+
+---
+
 ## v2.2.14 — 2026-12-05
 
 ### Rollouts remove the image versions they replace

@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/store"
 )
 
@@ -93,6 +94,23 @@ func (s *Service) Compute(ctx context.Context, userID uuid.UUID, isSuperAdmin bo
 	if err != nil {
 		return nil, err
 	}
+	return s.compute(ctx, hosts, isSuperAdmin, true), nil
+}
+
+// ComputeForAlerts returns the insights for every host, for the condition-alert
+// evaluator (package alerts). It is Compute without the log-volume source: that
+// one leaves the database for the log collector on every call, and nothing it
+// says is routed as an alert, so a background sweep every few minutes would pay
+// for an answer it throws away.
+func (s *Service) ComputeForAlerts(ctx context.Context) ([]Insight, error) {
+	hosts, err := s.store.AllHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.compute(ctx, hosts, true, false), nil
+}
+
+func (s *Service) compute(ctx context.Context, hosts []models.Host, isSuperAdmin, includeLogs bool) []Insight {
 	out := []Insight{}
 	type ref struct {
 		id       uuid.UUID
@@ -207,14 +225,14 @@ func (s *Service) Compute(ctx context.Context, userID uuid.UUID, isSuperAdmin bo
 	// Hosts whose error logging has jumped above their own baseline. Last, because
 	// this is the only source that leaves the database, and a collector that is slow
 	// or down must cost the dashboard nothing but these cards.
-	if s.logs != nil {
+	if includeLogs && s.logs != nil {
 		out = append(out, s.logInsights(ctx, hosts, isSuperAdmin)...)
 	}
 
 	sort.SliceStable(out, func(a, b int) bool {
 		return severityRank(out[a].Severity) < severityRank(out[b].Severity)
 	})
-	return out, nil
+	return out
 }
 
 func insight(sev, cat string, id uuid.UUID, hostname, title, detail string) Insight {

@@ -503,9 +503,42 @@ A per-event **routing matrix** decides which events go to which channel. Events:
 - Scheduled compliance report ready (`report.scheduled`, §20)
 - Provenance-health digest (`fleet.digest`, §22)
 - CA key due for rotation (§13)
+- Host disk low or filling up (`host.disk`) — a condition alert, see below
+- Container crash-looping or failing its healthcheck (`container.unhealthy`) — a
+  condition alert, see below
 
 A **throttle** (minutes) suppresses repeats of the same event (e.g. a flapping
 host). Each channel has a **Send test** button.
+
+### Condition alerts
+
+Some of what is worth an alert is a **state**, not an event: a disk that is nearly
+full, a container stuck in a restart loop. A background evaluator checks these
+every five minutes and notifies only when something **changes**:
+
+- **New** — the condition appeared (container alerts wait 10 minutes first, so a
+  restart during an ordinary `compose up` is not reported).
+- **Escalated** — it went from warning to critical.
+- **Reminder** — a critical condition is still there a day after the last notice.
+- **Resolved** — it has been gone for 15 minutes (an info-level notice).
+
+What counts:
+
+| Event | Warning | Critical |
+| --- | --- | --- |
+| `host.disk` | tightest filesystem ≤ 15% free, or projected full within 14 days | ≤ 5% free, or full within 3 days |
+| `container.unhealthy` | failing its healthcheck, or dead | in a restart loop |
+
+A container that has **exited** is not alerted on, even though the Containers page
+lists it: a stack stopped on purpose exits with 137 or 143, which one reading
+cannot tell apart from a crash. Hosts in a **maintenance window** or **offline**
+keep whatever state they had — the window neither resolves an alert nor causes
+it to be announced again when it ends.
+
+A condition is only recorded as announced when its event is **routed** to a
+channel, so routing `host.disk` after a disk filled still produces an alert for
+that disk. **System → Health → Active alerts** lists everything being tracked,
+with "not sent" against conditions whose event has no route.
 
 ### Incident channels (PagerDuty & Opsgenie)
 

@@ -999,6 +999,7 @@ authenticates via a `token` query param so the browser can fetch it directly.
 | GET | `/api/v1/system/jobs` | `System.Configure` |
 | GET | `/api/v1/system/backup` | `System.Configure` |
 | GET | `/api/v1/system/health` | `System.Configure` |
+| GET | `/api/v1/system/alerts` | `System.Configure` |
 
 **`GET /system/backups`** → `{ "backups": [ … ], "dir": "<BackupDir>", "count": n }`.
 **`POST /system/backups`** → creates an encrypted backup → `201` with its info.
@@ -1025,6 +1026,17 @@ timeout so one slow dependency can't stall the report.
   "checkedAt": "2026-06-26T11:00:00Z", "version": "<build>" }
 ```
 `status` is `ok`, `warn`, or `error`; `overall` is the worst component status.
+
+**`GET /system/alerts`** → the conditions the condition-alert evaluator is tracking
+(a disk filling up, a container in a restart loop):
+```json
+{ "alerts": [ { "key": "disk:<host uuid>", "source": "disk", "eventType": "host.disk",
+                "level": "critical", "title": "devbox: disk 4% free", "body": "…",
+                "hostId": "<uuid>", "since": "…", "lastSeenAt": "…",
+                "absentSince": null, "notifiedLevel": "critical", "lastNotifiedAt": "…" } ] }
+```
+`notifiedLevel` is `""` until a notification has actually gone to a channel;
+`absentSince` is set while a condition is clearing (it resolves after 15 minutes).
 
 ---
 
