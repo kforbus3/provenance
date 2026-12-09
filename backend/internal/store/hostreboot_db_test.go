@@ -37,9 +37,10 @@ func TestARebootCheckKeepsItsFirstSightingAndClearsOnReboot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create host: %v", err)
 	}
-	// No inventory row yet: the write must say it landed nowhere.
-	if err := s.UpdateHostReboot(ctx, h.ID, RebootCheck{CheckedAt: time.Now()}); err == nil {
-		t.Fatal("a reboot check for a host with no inventory row reported success")
+	// A host with no inventory row (one deleted mid-sweep): the write must say it
+	// landed nowhere rather than succeed at nothing.
+	if err := s.UpdateHostReboot(ctx, uuid.New(), RebootCheck{CheckedAt: time.Now()}); err == nil {
+		t.Fatal("a reboot check for a host that does not exist reported success")
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	if err := s.UpsertInventory(ctx, h.ID, models.HostInventory{OSName: "Debian GNU/Linux 13", CollectedAt: &now}); err != nil {
