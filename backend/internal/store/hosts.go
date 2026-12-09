@@ -784,8 +784,8 @@ type RebootCheck struct {
 // gate. "Since" keeps the first sighting while the reboot stays pending and the
 // host cannot date it, and is cleared once the host has rebooted.
 //
-// It reports a host with no inventory row yet as an error rather than succeeding
-// at nothing: the check ran, and a write that lands nowhere must say so.
+// It reports a host with no inventory row (CreateHost makes one, so: a host
+// deleted mid-sweep) as an error rather than succeeding at nothing.
 func (s *Store) UpdateHostReboot(ctx context.Context, hostID uuid.UUID, c RebootCheck) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE host_inventory SET

@@ -843,9 +843,8 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 	}
 
 	// Whether the host is waiting for a reboot, on its own cadence (see rebootTTL)
-	// and through its own narrow write. A brand-new host has no inventory row
-	// until this sweep's inventory write, so its first attempt can find nothing to
-	// update; the check is still stale on the next sweep and lands then.
+	// and through its own narrow write, which reports a host deleted mid-sweep
+	// (no inventory row left) instead of succeeding at nothing.
 	if rebootStale(h.Inventory) {
 		if c, ok := collectReboot(conn); ok {
 			if err := m.store.UpdateHostReboot(ctx, h.ID, c); err != nil {
