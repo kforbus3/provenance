@@ -23,7 +23,11 @@ RUN CGO_ENABLED=0 go build -trimpath \
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/provctl ./cmd/provctl
 
 FROM alpine:3.24 AS runtime
-RUN apk add --no-cache ca-certificates openssh-client tzdata postgresql16-client openssl su-exec && \
+# apk upgrade first: Alpine publishes fixes before its base image is rebuilt
+# with them (busybox r32 and zlib 1.4 were out while alpine:3.24 still had r31
+# and 1.3.2).
+RUN apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates openssh-client tzdata postgresql16-client openssl su-exec && \
     addgroup -S prov && adduser -S -G prov prov && \
     mkdir -p /var/lib/prov/recordings /var/lib/prov/scans /var/lib/prov/scap-content /var/lib/prov/backups /var/lib/prov/rdp-drive /var/lib/prov/updates && chown -R prov:prov /var/lib/prov && \
     mkdir -p /headlamp/clusters && chown -R prov:prov /headlamp
