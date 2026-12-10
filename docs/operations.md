@@ -263,11 +263,24 @@ Every ten minutes Provenance reads:
 - `/cluster/resources` (guests), each guest's configuration (which volumes it owns), and for
   running VMs with the agent enabled `agent/get-fsinfo` and `agent/network-get-interfaces`
   (filesystems under 256 MiB, tmpfs and read-only images such as erofs/squashfs are ignored);
-- the backups on every storage that holds them, and `/cluster/backup` to know which guests a job
-  covers and how often (weekly when the schedule names a day, daily otherwise);
-- disk images on every image storage, to list **orphans**: images no guest's configuration names
-  (VM deleted), images a guest has **detached** (`unusedN`) but still pays for, and backups of VMs
-  that no longer exist (vzdump retention never prunes those). Orphans are listed, never deleted.
+- the backup jobs' **task logs** (`/nodes/<node>/tasks`, the newest runs until every covered guest
+  has a success): when each guest's last backup finished, and the error when its newest attempt
+  failed. Times are read in the node's time zone. `/cluster/backup` says which guests a job covers
+  and how often (weekly when the schedule names a day, daily otherwise);
+- `/access/permissions`, to know which listings below the token is allowed to see;
+- when allowed, the backup archives on every backup storage (counts and sizes) and the disk images
+  on every image storage, to list **orphans**: images no guest's configuration names (VM deleted),
+  images a guest has **detached** (`unusedN`) but still pays for, and backups of VMs that no
+  longer exist (vzdump retention never prunes those). Orphans are listed, never deleted.
+
+**What a read-only token cannot see.** Proxmox lists a backup archive only to a caller holding
+`Datastore.AllocateSpace` on its storage *and* `VM.Backup` on its VM, and a VM's disk volume only
+with `VM.Config.Disk` (`PVE::Storage::check_volume_access`). Those are write privileges, and
+`PVEAuditor` has none of them, so for this token the listings come back **empty, not refused**.
+That is why last backups come from the task logs, which `PVEAuditor` can read (`Sys.Audit`), and
+why the page says so and lists no orphans with a read-only token. To see archive sizes and orphans,
+grant those privileges to the token on the node; it is then no longer read-only. A guest shows
+**unknown**, never "never backed up", when neither the logs nor the archives could be read.
 
 Guests are matched to Provenance hosts by an address the guest agent reports, then by name.
 Alerts (Settings → Integrations → Notifications):
@@ -275,7 +288,8 @@ Alerts (Settings → Integrations → Notifications):
 - **`host.disk`** for a guest that is **not** an enrolled host with a filesystem ≤ 15% free
   (critical ≤ 5%) — enrolled hosts already have their own disk alert, with history;
 - **`proxmox.backup_overdue`** when a guest a backup job covers has no backup newer than the job's
-  interval plus a day, or none at all;
+  interval plus a day, none at all, or its newest backup **failed** (with the error). Nothing is
+  raised while backups cannot be read at all: unknown is not "none";
 - **`proxmox.unreachable`** when syncing has failed for an hour (the other Proxmox alerts pause,
   rather than resolving, while it does).
 

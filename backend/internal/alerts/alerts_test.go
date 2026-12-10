@@ -452,7 +452,7 @@ func TestProxmoxAlertsCoverWhatEnrolmentCannot(t *testing.T) {
 		{VMID: 107, Name: "Docker", Status: "running"},                                                         // no job: not overdue
 		{VMID: 125, Name: "IDS", Status: "running", BackupJob: "sun 01:00"},                                    // in a job, never backed up
 		{VMID: 113, Name: "Grafana", Status: "running", BackupJob: "01:00", LastBackupAt: ago(26 * time.Hour)}, // daily, fine
-	}}
+	}, BackupHistory: true}
 	disk := proxmoxDiskReport(snap)
 	if len(disk.Conditions) != 1 || disk.Conditions[0].Subject != "109" || disk.Conditions[0].Level != LevelCritical ||
 		!strings.Contains(disk.Conditions[0].Title, "/mnt/data 4% free") {
@@ -466,6 +466,29 @@ func TestProxmoxAlertsCoverWhatEnrolmentCannot(t *testing.T) {
 		!strings.Contains(bk["125"].Title, "no backup found") {
 		t.Fatalf("backup conditions = %+v", bk)
 	}
+	// A failed backup newer than the last good one is its own alert.
+	failed := snap
+	failed.Guests = append([]proxmox.Guest(nil), snap.Guests...)
+	failed.Guests[0].BackupFailedAt, failed.Guests[0].BackupError = ago(2*24*time.Hour), "vma_queue_write: write error - No space left on device"
+	bk = map[string]Condition{}
+	for _, c := range proxmoxBackupReport(now, failed).Conditions {
+		bk[c.Subject] = c
+	}
+	if !strings.Contains(bk["109"].Title, "last backup failed") || !strings.Contains(bk["109"].Body, "No space left") {
+		t.Fatalf("a failed backup was not raised: %+v", bk["109"])
+	}
+
+	// What a read-only token sees: archives hidden and no task logs read. Nothing
+	// is known, and every VM once read "no backup found" from exactly this.
+	blind := snap
+	blind.BackupHistory, blind.ArchivesVisible = false, false
+	for i := range blind.Guests {
+		blind.Guests[i].LastBackupAt = nil
+	}
+	if rep := proxmoxBackupReport(now, blind); len(rep.Conditions) != 0 || len(rep.Suppressed) != 5 {
+		t.Fatalf("backups judged with nothing readable: %+v", rep)
+	}
+
 	// Stale data: every guest suppressed, nothing judged.
 	snap.Error = "connection refused"
 	if rep := proxmoxDiskReport(snap); len(rep.Conditions) != 0 || len(rep.Suppressed) != 5 {

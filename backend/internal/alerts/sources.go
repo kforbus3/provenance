@@ -460,7 +460,10 @@ func ProxmoxBackupSource(p ProxmoxSnapshot) Source {
 
 func proxmoxBackupReport(now time.Time, snap proxmox.Snapshot) Report {
 	var rep Report
-	if snap.Error != "" {
+	// A failed sync, or a token that could read neither the backup jobs' logs
+	// nor the archives: nothing is known about backups, which is not the same as
+	// there being none. (The second is how every VM once read "no backup found".)
+	if snap.Error != "" || (!snap.BackupHistory && !snap.ArchivesVisible) {
 		for _, g := range snap.Guests {
 			rep.Suppressed = append(rep.Suppressed, strconv.Itoa(g.VMID))
 		}
@@ -472,6 +475,13 @@ func proxmoxBackupReport(now time.Time, snap proxmox.Snapshot) Report {
 		}
 		limit := proxmox.BackupInterval(g.BackupJob) + 24*time.Hour
 		switch {
+		case g.BackupFailedAt != nil:
+			rep.Conditions = append(rep.Conditions, Condition{
+				Subject: strconv.Itoa(g.VMID), Level: LevelWarning,
+				Title: fmt.Sprintf("%s (VM %d): last backup failed", g.Name, g.VMID),
+				Body: fmt.Sprintf("The backup at %s failed: %s", g.BackupFailedAt.UTC().Format("2006-01-02 15:04 MST"),
+					g.BackupError),
+			})
 		case g.LastBackupAt == nil:
 			rep.Conditions = append(rep.Conditions, Condition{
 				Subject: strconv.Itoa(g.VMID), Level: LevelWarning,
