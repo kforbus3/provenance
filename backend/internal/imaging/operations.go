@@ -294,7 +294,7 @@ func (s *Service) CreateRollout(ctx context.Context, req NewRollout, p *auth.Pri
 
 	url := strings.TrimSpace(req.BundleURL)
 	if url == "" {
-		base := strings.TrimRight(s.cfg.Live().ControlURL, "/")
+		base := strings.TrimRight(s.cfg.ControlURL, "/")
 		if base == "" {
 			// Deliberately refused rather than guessed. The address that reaches
 			// this UI is routinely not one a machine in the field can reach, and

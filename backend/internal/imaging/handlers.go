@@ -240,7 +240,7 @@ func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		"ok":       "true",
 		"interval": itoa(int(h.svc.AgentInterval().Seconds())),
 	}
-	if url := h.svc.cfg.Live().ControlURL; url != "" {
+	if url := h.svc.cfg.ControlURL; url != "" {
 		// Re-point the fleet centrally. This is the way out of the
 		// imaging-address trap: the URL the imager wrote is the provisioning
 		// server's, which a machine stops being able to reach the moment it is
@@ -388,7 +388,7 @@ func (h *handler) bundles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"bundles": out, "runningVersions": running, "controlUrl": h.svc.cfg.Live().ControlURL})
+		"bundles": out, "runningVersions": running, "controlUrl": h.svc.cfg.ControlURL})
 }
 
 func (h *handler) machines(w http.ResponseWriter, r *http.Request) {

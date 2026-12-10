@@ -5,6 +5,19 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### The imaging control URL is an environment value again
+
+- **`PROV_CONTROL_URL` left Settings.** The image builder reads the same variable
+  and bakes it into images and iPXE configs, so a value changed in Settings would
+  have left the backend handing agents one address while new images carried
+  another. It is back in `.env` only, with the other values shared with a
+  sidecar; Settings now holds 43 values. A test now refuses any Settings value
+  that compose passes to a second container.
+- A value saved for it under v2.2.16 is ignored, as any stored setting a later
+  version no longer has.
+
 ## v2.2.16 — 2026-12-09
 
 ### Settings instead of environment variables

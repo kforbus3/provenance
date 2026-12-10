@@ -452,7 +452,9 @@ What stays in the environment, on purpose:
 
 - what the process needs before it can read the database (`PROV_DATABASE_URL`,
   `PROV_HTTP_ADDR`, `PROV_PUBLIC_URL`, `PROV_ENV`);
-- the master secrets, and every URL and token shared with a sidecar container;
+- the master secrets, and every value shared with a sidecar container (URLs,
+  tokens, and `PROV_CONTROL_URL`, which the image builder bakes into images; a
+  test refuses a Settings value that compose hands to any other container);
 - `PROV_RELEASE_TRUST_KEYS`, which decides what code the server will install;
 - switches that turn a protection off (`PROV_SSH_INSECURE_HOST_KEYS`,
   `PROV_RECORDING_ALLOW_PLAINTEXT`, `PROV_ALLOW_UNRECORDED_SESSIONS`,
@@ -505,7 +507,6 @@ the validation, sealing and audit above. API: `GET`/`PUT /api/v1/settings/runtim
 |  | Check for credentials due rotation every | `PROV_VAULT_ROTATION_CHECK` | `30m` |
 | Infrastructure → Containers and the control plane | Remove replaced image versions after a rollout | `PROV_ROLLOUT_PRUNE_OLD_IMAGES` | `true` |
 |  | Control-plane hosts | `PROV_CONTROL_PLANE_HOSTS` | — |
-| Infrastructure → Imaging agents | Address imaged hosts report to | `PROV_CONTROL_URL` | — |
 |  | Agent check-in interval | `PROV_AGENT_INTERVAL` | `300` |
 |  | Nudge agents when there is work | `PROV_IMAGING_NUDGE` | `true` |
 |  | Image passphrase path | `PROV_IMAGING_SECRET_PREFIX` | `secret/provenance/images` |
