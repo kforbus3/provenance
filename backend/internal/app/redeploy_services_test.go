@@ -52,7 +52,7 @@ func TestEveryBuiltServiceIsRedeployed(t *testing.T) {
 	// Every build line in the recipe: net-scanner has one of its own, with
 	// --no-deps, because it shares the jump host's network namespace and a plain
 	// `up` of it could recreate the jump host.
-	var target string
+	var target, pull string
 	inTarget := false
 	for _, l := range strings.Split(string(mk), "\n") {
 		if strings.HasPrefix(l, "redeploy-single:") {
@@ -66,6 +66,9 @@ func TestEveryBuiltServiceIsRedeployed(t *testing.T) {
 			}
 			if strings.Contains(l, "up -d --build") {
 				target += l + "\n"
+			}
+			if strings.Contains(l, "build --pull") {
+				pull += l + "\n"
 			}
 		}
 	}
@@ -87,6 +90,12 @@ func TestEveryBuiltServiceIsRedeployed(t *testing.T) {
 		if !strings.Contains(target, name) {
 			t.Errorf("%s builds an image from this repo but no redeploy target rebuilds it — "+
 				"a fix to it would deploy silently as a no-op", name)
+		}
+		// Its base image is pulled first, or it keeps building on whatever copy
+		// Docker cached the first time, OS fixes and all left out.
+		if !strings.Contains(pull, name) {
+			t.Errorf("%s is rebuilt by redeploy-single but its base image is not pulled first "+
+				"(the `build --pull` line): its OS packages stay as old as the cached base", name)
 		}
 	}
 }

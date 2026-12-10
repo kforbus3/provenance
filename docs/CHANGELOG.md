@@ -5,6 +5,29 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Security updates
+
+- **The web container was running a frozen base image.** `nginx:1.27-alpine` stopped
+  receiving rebuilds when the 1.27 branch ended, so it still carried OpenSSL 3.3.3,
+  curl 8.12, busybox, libxml2, expat, musl, pcre2, libxslt, tiff, libpng and brotli
+  with fixes long published: 79 image-scan findings, 32 of them high severity. It now
+  runs `nginx:1.30-alpine`, the maintained stable branch (OpenSSL 3.5.10, curl
+  8.23, busybox r31; verified with the same config, routes and headers as before).
+  One medium zlib finding remains until Alpine ships zlib 1.4.
+- **Go modules:** gosaml2 0.12.0 (panics on crafted encrypted assertions;
+  unsigned logout responses now rejected, which Provenance never relied on),
+  go-jose 4.1.9, chi 5.5.0, `x/net` 0.65.0, `x/crypto` 0.61.0. govulncheck now
+  reports nothing, called or not. Toolchain go1.26.12.
+- **SAML sign-in is now tested through the signature check itself:** responses
+  signed whole or assertion-only are accepted; tampered, unsigned, wrongly signed
+  and wrapped ones are refused. The tests pass on the old and new library alike,
+  and fail if signature validation is switched off.
+- **`make redeploy-single` pulls base images first** (`build --pull`), so a
+  deployment's OS packages follow its base images instead of staying as old as
+  the first pull. A test holds the pull step to every rebuilt service.
+
 ## v2.2.17 — 2026-12-09
 
 ### The imaging control URL is an environment value again
