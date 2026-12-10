@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.19 — 2026-12-09
 
 ### A shorter menu, with the rest a setting away
 
