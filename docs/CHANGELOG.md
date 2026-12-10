@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.17 — 2026-12-09
 
 ### The imaging control URL is an environment value again
 
