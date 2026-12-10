@@ -36,6 +36,11 @@ env: ## Create .env from .env.example if missing, with every secret generated
 	@# .env holds every master secret — keep it unreadable by other local users.
 	@chmod 600 .env 2>/dev/null || true
 
+.PHONY: env-production
+env-production: ## Create .env from .env.production.example if missing, with every secret generated
+	@test -f .env || sh deploy/scripts/gen-env.sh .env.production.example .env
+	@chmod 600 .env 2>/dev/null || true
+
 .PHONY: up
 up: env ## Build & start the full stack + test fabric
 	$(COMPOSE_FABRIC) up -d --build
@@ -197,7 +202,7 @@ test-db: ## Run the database-backed tests against a throwaway PostgreSQL
 	         echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
 	         apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client-16 >/dev/null && \
 	         go run ./cmd/provctl migrate-db "$$PROV_TEST_DATABASE_URL" && \
-	         go test ./internal/store/ -run "EverySQLStatement|StoreQueriesParse|AssigningARoleThatDoesNotExist|DeletingAUserDoesNotBreak|RangeAcknowledgement|ScanRecognises|RetentionPrune|UndeclaredDeletion|FabricatedBoundary|AHostScanRecordsWhenItStarted|VanishedFailureIsNotCompleted|CVERefreshReportsItsResult|DeletingAHostStopsTheSchedules|WhoseContainersStoppedStopsListing|HostCATrustIsRecordedPerHost|ImagePackagesAreStored|NetScan|LatestVulnCVEsForHost|TheOutcomeCovers|RolloutImageSoakStamps|RecordingTakesItsCommands|IndexingADeletedRecording|SavingAStackWithoutAVerifyCommand|ANewHostDefaultsToTheProvAccount|ImageUpdateNewerElsewhereIsStored|ADigestPinnedContainerHasARow|CVEExposureFindsEveryKind|AlertStatesRoundTrip|RuntimeSettingsRoundTrip|ARebootCheckKeepsItsFirstSighting|AptSourcesAggregateAndMirrorChecks" -v && \
+	         go test ./internal/store/ -run "EverySQLStatement|StoreQueriesParse|AssigningARoleThatDoesNotExist|DeletingAUserDoesNotBreak|RangeAcknowledgement|ScanRecognises|RetentionPrune|UndeclaredDeletion|FabricatedBoundary|AHostScanRecordsWhenItStarted|VanishedFailureIsNotCompleted|CVERefreshReportsItsResult|DeletingAHostStopsTheSchedules|WhoseContainersStoppedStopsListing|HostCATrustIsRecordedPerHost|ImagePackagesAreStored|NetScan|LatestVulnCVEsForHost|TheOutcomeCovers|RolloutImageSoakStamps|RecordingTakesItsCommands|IndexingADeletedRecording|SavingAStackWithoutAVerifyCommand|ANewHostDefaultsToTheProvAccount|ImageUpdateNewerElsewhereIsStored|ADigestPinnedContainerHasARow|CVEExposureFindsEveryKind|AlertStatesRoundTrip|RuntimeSettingsRoundTrip|MenuChoicesSeedOnce|ARebootCheckKeepsItsFirstSighting|AptSourcesAggregateAndMirrorChecks" -v && \
 	         go test ./internal/db/ -run PurgeMigration -v && \
 	         go test ./internal/netscan/ -run "EndToEnd|WrongToken|RangeScanAttaches" -v && \
 	         go test ./internal/backup/ -run RestoreOverAMigratedDatabase -v && \

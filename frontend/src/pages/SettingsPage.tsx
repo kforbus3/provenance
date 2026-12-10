@@ -17,6 +17,7 @@ import { SupportBundleCard } from "./settings/SupportBundleCard";
 import { AptMirrorsCard } from "./settings/AptMirrorsCard";
 import { OffsiteBackupCard } from "./settings/OffsiteBackupCard";
 import { EnvironmentSettingsCard, RuntimeSettingsCard } from "./settings/RuntimeSettingsCard";
+import { SideMenuCard } from "./settings/SideMenuCard";
 import {
   getNotifications, listEventTypes, saveNotifications, testNotification,
   type NotificationConfig,
@@ -108,6 +109,7 @@ export function SettingsPage() {
         <>
           {tab === 0 && (
             <>
+              <SideMenuCard />
               <TimezoneCard />
               <BrandingCard current={settings["branding"]} />
               <RetentionCard current={settings["recordings"]} />

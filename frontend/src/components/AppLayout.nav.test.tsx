@@ -144,48 +144,81 @@ describe("the Ask item follows the assistant's configuration", () => {
   });
 });
 
-// A page whose subsystem was never deployed should not be in the menu.
-//
-// Imaging needs the builder-runner sidecar (the imaging compose profile) and Logs
-// needs an Aldgate collector. config.go already says of the collector: "Empty disables
-// the Logs page". It disabled the page and left the link, so the menu advertised two
-// destinations whose only content is an explanation that nobody deployed the thing.
-describe("entries for subsystems this deployment does not have", () => {
+// The menu shows the core entries every install needs; every other entry is an
+// optional section, shown only when turned on in Settings → General → Side menu.
+// The backend answers for every section (backend package menu), so a section it
+// reports false must be hidden, and a backend that reports nothing must not hide
+// working pages.
+const ALL_PERMS = [
+  "Host.View", "Host.Connect", "Database.Connect", "Kubernetes.Access", "Logs.View", "Session.Replay",
+  "Playbook.Edit", "Schedule.Manage", "System.Configure", "Imaging.View", "Host.Enroll", "Host.Scan",
+  "Credential.View", "Certificate.Manage", "User.Edit", "Role.Edit", "Group.Edit",
+  "ServiceAccount.Manage", "AccessPolicy.Manage", "CommandPolicy.Manage", "Audit.View",
+  "AccessReview.Manage", "DR.Manage",
+];
+const OPTIONAL = [
+  ["proxmox", "Proxmox"], ["databases", "Databases"], ["kubernetes", "Kubernetes"], ["logs", "Logs"],
+  ["sessions", "Session Replay"], ["schedules", "Schedules"], ["jobs", "Jobs"], ["imaging", "Imaging"],
+  ["enrollment", "Enrollment"], ["network-exposure", "Network exposure"], ["credentials", "Credentials"],
+  ["certificates", "Certificates"], ["lifecycle", "Expiry & Rotation"], ["roles", "Roles"],
+  ["groups", "Groups"], ["service-accounts", "Service Accounts"], ["access-policies", "Access Policies"],
+  ["command-control", "Command Control"], ["reports", "Reports"], ["behavior", "Behavior"],
+  ["access-reviews", "Access Reviews"], ["disaster-recovery", "Disaster Recovery"], ["approvals", "Approvals"],
+] as const;
+const CORE = ["Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities",
+  "Users", "Audit", "Health", "Settings", "My Account", "Help"];
+const allOff = Object.fromEntries(OPTIONAL.map(([k]) => [k, false]));
+// An exact string: "Logs" must not match "Audit logs", and nothing needs escaping.
+const link = (name: string) => screen.queryByRole("link", { name });
+
+describe("optional sections follow Settings → Side menu", () => {
   beforeEach(() => {
     useUIStore.setState({ navCollapsed: [], sidebarOpen: true } as never);
-    navFeatures = { imaging: true, logs: true };
     vi.clearAllMocks();
     (assistantStatus as ReturnType<typeof vi.fn>).mockResolvedValue({ enabled: false });
   });
   afterEach(() => { navFeatures = { imaging: true, logs: true }; });
 
-  it("hides Imaging when the builder-runner is not deployed", () => {
-    navFeatures = { imaging: false, logs: true };
-    renderNav(["Imaging.View", "Logs.View"]);
-    expect(screen.queryByRole("link", { name: /Imaging/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Logs/ })).toBeInTheDocument();
+  // A new install: every section off. Someone allowed everything sees the core
+  // menu and nothing else.
+  it("shows only the core entries when no section is turned on", () => {
+    navFeatures = allOff;
+    renderNav(ALL_PERMS);
+    for (const label of CORE) expect(link(label)).toBeInTheDocument();
+    for (const [, label] of OPTIONAL) expect(link(label)).not.toBeInTheDocument();
   });
 
-  it("hides Logs when no collector is configured", () => {
-    navFeatures = { imaging: true, logs: false };
-    renderNav(["Imaging.View", "Logs.View"]);
-    expect(screen.queryByRole("link", { name: /Logs/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Imaging/ })).toBeInTheDocument();
+  it("shows exactly the sections that are turned on", () => {
+    navFeatures = { ...allOff, kubernetes: true, approvals: true, credentials: true };
+    renderNav(ALL_PERMS);
+    expect(link("Kubernetes")).toBeInTheDocument();
+    expect(link("Approvals")).toBeInTheDocument();
+    expect(link("Credentials")).toBeInTheDocument();
+    expect(link("Imaging")).not.toBeInTheDocument();
+    expect(link("Databases")).not.toBeInTheDocument();
   });
 
-  it("shows both when both are deployed", () => {
-    renderNav(["Imaging.View", "Logs.View"]);
-    expect(screen.getByRole("link", { name: /Imaging/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Logs/ })).toBeInTheDocument();
+  // Turning a section on does not grant anything: its permission still applies.
+  it("still hides a turned-on section the user may not open", () => {
+    navFeatures = { ...allOff, kubernetes: true };
+    renderNav(["Host.View"]);
+    expect(link("Kubernetes")).not.toBeInTheDocument();
+  });
+
+  // A heading whose entries are all turned off disappears with them.
+  it("drops a heading when every entry under it is off", () => {
+    navFeatures = allOff;
+    renderNav(ALL_PERMS);
+    expect(screen.queryByText("Provisioning")).toBeNull();
+    expect(screen.getByText("Access")).toBeInTheDocument();
   });
 
   // An older backend sends no `features` at all. Hiding everything would be a worse
-  // failure than showing it, so absence must not be read as "off" for a deployment
-  // that simply predates the field — but a KNOWN-false must still hide.
+  // failure than showing it, so absence must not be read as "off".
   it("does not hide entries when the backend reports no features at all", () => {
     navFeatures = {};
     renderNav(["Imaging.View", "Logs.View"]);
-    expect(screen.getByRole("link", { name: /Imaging/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Logs/ })).toBeInTheDocument();
+    expect(link("Imaging")).toBeInTheDocument();
+    expect(link("Logs")).toBeInTheDocument();
   });
 });

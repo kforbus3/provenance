@@ -1,5 +1,7 @@
 # Kubernetes access brokering
 
+> **Kubernetes** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 Provenance brokers access to Kubernetes clusters the same way it brokers SSH, RDP, and databases: users
 never hold the cluster credential. Instead Provenance acts as an **authenticating proxy** — a user (or
 their `kubectl`) authenticates to Provenance, and Provenance forwards the request to the cluster's API server

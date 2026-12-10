@@ -1,5 +1,7 @@
 # Provenance — Certificate Lifecycle
 
+> **Certificates** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)), as is **Expiry & Rotation**.
+
 Provenance authenticates SSH using **short-lived OpenSSH certificates** signed
 by an internal certificate authority, instead of distributing long-lived user
 keys. This document describes the full lifecycle: CA creation, ephemeral issuance,

@@ -234,7 +234,9 @@ via the **Details** (ⓘ) button on the **Hosts** page ("Updates available", sho
 
 ## Proxmox
 
-**Proxmox** (sidebar, `System.Configure`) reads a Proxmox VE cluster through its API: every VM
+> **Proxmox** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
+**Proxmox** (`System.Configure`) reads a Proxmox VE cluster through its API: every VM
 and container, how full each guest's filesystems are, when each was last backed up, which
 Provenance host each guest is, and which disks and backups no guest owns. The point is the
 machines Provenance cannot enroll — an appliance such as **Home Assistant OS** has no shell to
@@ -522,6 +524,8 @@ is loaded** (below).
 
 ## Network scans
 
+> **Network exposure** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 - **Not configured?** Set `PROV_NETSCAN_TOKEN` in `.env` (the compose file hands the
   same value to the backend and the `net-scanner`), then `make redeploy-single`.
 - **Templates** — Network exposure page → *Update templates* (online) or *Import
@@ -657,6 +661,8 @@ supersedes them.)
 > admin-only, dry-run first, and test on non-critical hosts.
 
 ## Schedules
+
+> **Schedules** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
 
 The **Schedules** page (needs `Schedule.Manage`) runs scans or playbook runs on a recurring
 basis. Create a schedule (**interval**, **daily**, or **weekly**), pick its target, and it's

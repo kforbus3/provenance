@@ -1,5 +1,7 @@
 # Database access brokering
 
+> **Databases** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 Provenance brokers privileged access to **databases** the same way it brokers SSH, RDP, and Kubernetes:
 operators never hold the database credential. Register a database target, and users run SQL from the
 **Databases** page — Provenance reaches the database **through the jump host**, injects a **vaulted

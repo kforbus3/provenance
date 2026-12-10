@@ -1,5 +1,7 @@
 # Logs
 
+> **Logs** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)). It is turned on automatically for an install that already had a collector configured.
+
 Provenance searches the [Aldgate](https://github.com/kforbus3/aldgate) log
 collector, so the fleet's logs are in the same place as the fleet.
 

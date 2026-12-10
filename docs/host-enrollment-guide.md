@@ -1,5 +1,7 @@
 # Provenance — Host Enrollment Guide
 
+> **Enrollment** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)) (the history of enrollment runs). Hosts themselves are enrolled from the Hosts page, which is always shown.
+
 Enrollment makes a managed host reachable through Provenance. The goal is for
 the host to **trust the Provenance user CA** so that any short-lived user certificate
 the platform issues is accepted — without distributing per-user keys or managing

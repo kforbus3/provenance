@@ -69,16 +69,17 @@ Keep `.env` at the **repo root** and always use the `make` targets (or pass
 from the compose file's directory (`deploy/compose/`), silently ignoring your
 settings and falling back to defaults.
 
-Generate strong secrets (required in production):
+Create `.env` with every secret generated (required in production):
 
 ```sh
-openssl rand -hex 32   # PROV_JWT_SECRET
-openssl rand -hex 32   # PROV_CSRF_SECRET
-openssl rand -hex 32   # PROV_CA_PASSPHRASE          (encrypts the SSH CA key at rest)
-openssl rand -hex 32   # PROV_AUDIT_HMAC_KEY         (keys the tamper-evident audit chain)
-openssl rand -hex 32   # PROV_ANSIBLE_RUNNER_TOKEN   (backend ⇄ ansible-runner shared secret; ≥16 bytes suffices)
-openssl rand -hex 32   # PROV_RECORDING_KEY          (optional: encrypts session recordings at rest)
+make env-production   # or `make env` for a laptop; neither touches an existing .env
 ```
+
+It fills `PROV_JWT_SECRET`, `PROV_CSRF_SECRET`, `PROV_CA_PASSPHRASE`,
+`PROV_AUDIT_HMAC_KEY`, `PROV_ANSIBLE_RUNNER_TOKEN`, `PROV_RECORDING_KEY`, the vault
+and backup passphrases, `POSTGRES_PASSWORD` and the sidecar tokens with
+`openssl rand -hex 32` values. Set one by hand the same way if you build `.env`
+yourself.
 
 > **Required in production.** In addition to `PROV_JWT_SECRET`, `PROV_CSRF_SECRET`,
 > and `PROV_CA_PASSPHRASE`, a production backend (`PROV_ENV=production`) **fails

@@ -244,6 +244,8 @@ settings, so admins never hold the codes:
 
 ## 5. Manage roles & groups
 
+> **Roles** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)), as is **Groups**. Both are turned on automatically for an install that already had a custom role or a group.
+
 - **Roles:** `POST /roles`, `DELETE /roles/{id}` (built-in roles are protected),
   `PUT /roles/{id}/permissions` with `{"permissions": ["Host.View", …]}`.
 - **Permissions catalog:** `GET /permissions`.
@@ -341,7 +343,7 @@ like "which hosts have security updates" from the same data.
 
 ## 7. Ansible playbooks
 
-The **Playbooks** sidebar page (gated by `Playbook.Edit`) lets authors write a
+The **Automation** page (gated by `Playbook.Edit`) lets authors write a
 single YAML playbook in an in-browser editor and check it before it ever touches
 a host:
 
@@ -417,6 +419,59 @@ interpreted in the time zone set under **Settings → Time zone** (§9).
 | `ldap` | disabled | LDAP / Active Directory sign-in — server, bind account, filter, role mapping (§15); bind password encrypted at rest |
 | `audit_forward` | disabled | forward audit events to a syslog or HTTP SIEM endpoint (§16) |
 | `extsecret` | unset | external secrets-manager connection — HashiCorp Vault, OpenBao or AWS Secrets Manager; edit via **Settings → Infrastructure → External secrets manager**. Token and AWS secret key encrypted at rest and never returned to the browser. Layered **over** `PROV_EXTSECRET_*` field by field, so an environment-configured deployment keeps working with no row at all |
+
+### The side menu
+
+The menu shows what every install needs, and nothing it does not use. **Always
+shown** (each still behind its permission): Dashboard, Hosts, Containers,
+Terminals, Automation, Vulnerabilities, Users, Audit, Health, Settings, My Account
+and Help. Ask appears once the AI assistant is configured, Tenants in
+multi-tenant mode and Sites on a federation hub, as before.
+
+Every other entry is an **optional section**, turned on in **Settings → General →
+Side menu**. Hiding a section removes its menu entry and nothing else: the page
+still opens from a link (an alert email, a bookmark), its permission check is
+unchanged, and its background work (scans, syncs, backups) keeps running. Saving
+updates the menu at once, for everyone, on their next page load.
+
+The first choices are made once, when an install starts without any saved: a
+**new install** starts with every optional section hidden, and an **upgraded
+install** keeps each section it already has data in, so nobody loses a page they
+use. After that only the switches decide; turning a section on or off is audited
+as `settings.menu`.
+
+| Section | Menu heading | What it is | On after an upgrade when |
+|---|---|---|---|
+| Proxmox | Access | The hypervisor's view of every VM, its disks and backups, including VMs that cannot be enrolled. | Proxmox is configured |
+| Databases | Access | Brokered database connections with recorded queries. | a database is registered |
+| Kubernetes | Access | Clusters, the embedded cluster console and kubeconfig downloads. | a cluster is registered |
+| Logs | Access | Search the logs the fleet sends to the Aldgate collector. | a log collector is configured |
+| Session Replay | Access | Play back recorded terminal and desktop sessions. | a session recording exists |
+| Schedules | Automation | Run playbooks, scans and updates on a timetable. | a schedule exists |
+| Jobs | Automation | The history of background jobs. System Health already shows their state. | — (starts hidden) |
+| Imaging | Provisioning | Build OS images, provision machines over PXE and roll out image updates. Needs the image builder. | a machine has been provisioned with it |
+| Enrollment | Provisioning | The history of host enrollments, step by step. Hosts are enrolled from the Hosts page. | a host has been enrolled |
+| Network exposure | Security | Port and vulnerability scans of addresses and ranges, enrolled or not. | a network scan has run |
+| Credentials | Security | The credential vault: stored passwords, keys and their rotation. | a credential is stored |
+| Certificates | Security | The SSH certificate authority, issued certificates and rotation. | — (starts hidden) |
+| Expiry & Rotation | Security | Everything that expires or is due to rotate, in one list. | — (starts hidden) |
+| Roles | Identity & Policy | Custom roles beyond the four built-in ones. | a custom role exists |
+| Groups | Identity & Policy | Groups of users, for host access and role mapping. | a group exists |
+| Service Accounts | Identity & Policy | Non-human accounts and their API tokens. | a service account exists |
+| Access Policies | Identity & Policy | Conditions on access: approvals, time windows, just-in-time access. | an access policy exists |
+| Command Control | Identity & Policy | Commands that are flagged, blocked or need approval in terminals. | a command policy exists |
+| Reports | Compliance | Compliance and access reports, on demand or on a schedule. | scheduled reports are on |
+| Behavior | Compliance | Unusual user behaviour, compared with each user's own history. | — (starts hidden) |
+| Access Reviews | Compliance | Periodic reviews of who can reach what. | an access review exists |
+| Disaster Recovery | System | A standby instance and failover. | — (starts hidden) |
+| Approvals | (personal, at the bottom) | Access requests and commands waiting for someone to approve them. | an access request or command approval exists |
+
+The choices are the `features` setting (`{"kubernetes": true, ...}`), served to
+the browser in `/api/v1/auth/me` as `features`. API: `GET`/`PUT
+/api/v1/settings/menu` (`{"sections": {"<key>": true|false}}`, only the sections
+named change), `System.Configure`. A raw write of `features` through the generic
+settings endpoint is checked the same way, so a misspelt section is refused
+rather than silently hiding nothing.
 
 ### Settings and the environment
 
@@ -959,6 +1014,8 @@ It is served by `GET /api/v1/system/health`.
 
 ## 18. Service accounts & API tokens
 
+> **Service Accounts** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 A **service account** is a non-human identity for automation (CI/CD, IaC,
 monitoring): a user record flagged `is_service_account` with **no password**, so it
 **cannot log in interactively or via SSO**. It carries **roles** (permissions) and
@@ -1004,6 +1061,8 @@ A token authenticates a service account to the **REST API**:
 > instant.
 
 ## 18b. Credential vault
+
+> **Credentials** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
 
 The **Credentials** page (a `Credential.View` or `Credential.Manage` holder sees it)
 stores static credentials — **passwords, SSH keys, API keys** — for systems that
@@ -1179,6 +1238,8 @@ one-way). It is distinct from recording/replay, which is after-the-fact.
 | Watch a live session | `GET /sessions/{id}/watch` — WebSocket, auth via `?token=` (like the terminal WS); `{id}` is the SSH-session id |
 
 ## 20. Compliance reports
+
+> **Reports** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
 
 The **Reports** page (left nav, gated **`Audit.View`**) produces **on-demand CSV
 exports** over a `from`/`to` date range — org-wide auditor evidence:

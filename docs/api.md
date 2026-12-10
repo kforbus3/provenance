@@ -358,6 +358,8 @@ membership never flaps.
 | GET | `/api/v1/settings/runtime` | `System.Configure` |
 | PUT | `/api/v1/settings/runtime` | `System.Configure` |
 | POST | `/api/v1/settings/runtime/copy-from-environment` | `System.Configure` |
+| GET | `/api/v1/settings/menu` | `System.Configure` |
+| PUT | `/api/v1/settings/menu` | `System.Configure` |
 
 Known setting keys (seeded): `password_policy`, `lockout_policy`,
 `session_policy`, `require_mfa`, `branding`, `assistant`. Additional keys written
@@ -376,6 +378,12 @@ with `null` to remove a saved value, checks every change before writing any, and
 answers 400 with the reason for a refused one; `copy-from-environment` stores the
 values the environment sets and returns the variables copied. See the
 [admin guide](./admin-guide.md#settings-and-the-environment).
+
+`/settings/menu` is the side menu's optional sections ([The side
+menu](./admin-guide.md#the-side-menu)): `GET` returns the core entries and every
+section with whether it is shown; `PUT` takes `{"sections": {"<key>": true|false}}`
+and changes only the sections named, refusing an unknown key. `/auth/me` returns
+the same choices as `features`, one boolean per section.
 
 ---
 

@@ -111,6 +111,8 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"LatestVulnCVEsForHost", func() error { _, _, err := s.LatestVulnCVEsForHost(ctx, id); return err }},
 		{"ListAlertStates", func() error { _, err := s.ListAlertStates(ctx); return err }},
 		{"RuntimeSettings", func() error { _, err := s.RuntimeSettings(ctx); return err }},
+		{"MenuUsage", func() error { _, err := s.MenuUsage(ctx); return err }},
+		{"MenuChoices", func() error { _, _, err := s.MenuChoices(ctx); return err }},
 		{"ListSettings", func() error { _, err := s.ListSettings(ctx); return err }},
 		{"DeleteAlertState", func() error { return s.DeleteAlertState(ctx, "disk:"+id.String()) }},
 		{"MarkInventoryStale", func() error { _ = s.MarkInventoryStale(ctx, id); return nil }},

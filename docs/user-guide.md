@@ -71,6 +71,12 @@ To **sign out**, use the button at the top-right of the page.
 
 ## 2. Your dashboard
 
+The menu on the left shows the pages your role can open. It is kept short on
+purpose: some sections (Databases, Kubernetes, Logs, Session Replay, Credentials
+and others) appear only when an administrator turns them on in Settings. If a page
+someone mentions is not in your menu, it is either turned off or not part of your
+role; a link to it still works if your role allows it.
+
 The home page gives you an at-a-glance overview:
 
 - **Stat cards** (click to jump to the full page): how many hosts you can reach and
@@ -119,6 +125,8 @@ package updates, with security updates called out separately (for example,
 
 ### Databases and Kubernetes
 
+> **Databases** and **Kubernetes** appear in the menu once an administrator turns them on (Settings → General → Side menu).
+
 Provenance also brokers access to **databases** and **Kubernetes clusters** the same way — you never
 handle the credential. On the **Databases** page, run SQL against a registered PostgreSQL, MySQL,
 MariaDB, or SQL Server target (Provenance injects a vaulted credential and audits every query). On the
@@ -141,6 +149,8 @@ Every transfer is brokered by the server and recorded for audit.
 
 ## 5. Request access you don't have (Just-in-Time)
 
+> Requests and the **Approvals** page appear once an administrator turns Approvals on in Settings → General → Side menu.
+
 If you don't see a server you need, you can request temporary access:
 
 1. Go to **Approvals → New Request**.
@@ -162,6 +172,8 @@ time, with a note) or **Deny**.
 ---
 
 ## 6. Review a recorded session
+
+> If **Session Replay** is not in your menu, an administrator can turn it on in Settings → General → Side menu.
 
 If you have replay permission, **Session Replay** lists recorded SSH sessions
 (filter by user or host). Open one to **replay** it as a faithful playback —
@@ -294,6 +306,8 @@ Use the fixed-in version to plan updates: patch the highest-severity, highest-CV
 findings first.
 
 ### What your hosts expose on the network
+
+> **Network exposure** appears in the menu once an administrator turns it on (Settings → General → Side menu).
 
 The **Network exposure** page shows the other side: what each host answers on when
 something on the network knocks. Each host is checked on its overlay (tunnel) address

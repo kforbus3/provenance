@@ -1,5 +1,7 @@
 # Provenance — Disaster Recovery
 
+> **Disaster Recovery** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 This guide covers the **DR planning** side of Provenance: recovery objectives
 (RPO/RTO), what state must be protected, and the failure scenarios you should
 rehearse for. The platform's durable state lives in **PostgreSQL** and the

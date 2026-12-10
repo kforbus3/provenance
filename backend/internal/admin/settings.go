@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/kforbus3/provenance/backend/internal/httpx"
+	"github.com/kforbus3/provenance/backend/internal/menu"
 	"github.com/kforbus3/provenance/backend/internal/store"
 )
 
@@ -53,6 +54,14 @@ func (h *handler) setSetting(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	// The side menu's choices: the same check as their own endpoint, so a raw edit
+	// cannot store a section name that hides nothing.
+	if key == menu.SettingKey {
+		if _, err := menu.Parse(value); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if key == sessionPolicyKey {
 		if msg := validateSessionPolicy(value, httpx.ClientIP(r)); msg != "" {
