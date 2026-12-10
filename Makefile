@@ -71,6 +71,11 @@ redeploy-single: env ## Update every locally built app service in place, leaving
 	@# committed, deployed, reported as deployed -- and the old code keeps running,
 	@# because nothing rebuilt it. That is how a sidecar-cleanup fix shipped to a
 	@# 27-hour-old container. If a service is built here, it belongs in this list.
+	@# Pull every base image first. Docker otherwise builds on whatever copy it
+	@# already has, so a deployment's OS packages were only as new as the day each
+	@# base was first pulled: the frontend shipped 2025-era OpenSSL, curl and
+	@# busybox long after Alpine had fixed them.
+	$(COMPOSE_SINGLE) build --pull backend frontend grype-scanner ansible-runner prov-updater builder-runner dockerproxy net-scanner
 	$(COMPOSE_SINGLE) up -d --build backend frontend grype-scanner ansible-runner prov-updater builder-runner dockerproxy
 	@# net-scanner shares the jump host's network namespace and so depends on it.
 	@# --no-deps is what keeps that dependency from recreating the jump host -- the

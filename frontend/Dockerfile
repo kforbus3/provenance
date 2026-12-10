@@ -17,7 +17,11 @@ COPY frontend/ ./
 COPY docs/ /docs/
 RUN npm run build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30-alpine AS runtime
+# Alpine fixes reach its package repository before the nginx image is rebuilt
+# with them (busybox r32 and zlib 1.4 were out while the image still carried
+# r31 and 1.3.2), so take them at build time instead of waiting.
+RUN apk upgrade --no-cache
 # nginx.conf is an envsubst template: the base image renders it into
 # /etc/nginx/conf.d/ at startup, substituting BACKEND_HOST (below) and the
 # resolver. Default targets the Compose service name; Kubernetes overrides
