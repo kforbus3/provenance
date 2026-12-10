@@ -22,7 +22,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # Offline admin/recovery CLI shipped alongside the server.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/provctl ./cmd/provctl
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # apk upgrade first: Alpine publishes fixes before its base image is rebuilt
 # with them (busybox r32 and zlib 1.4 were out while alpine:3.24 still had r31
 # and 1.3.2).
