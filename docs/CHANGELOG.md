@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.20 — 2026-12-09
 
 ### Proxmox backups with a read-only token
 
