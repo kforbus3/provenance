@@ -168,7 +168,8 @@ const OPTIONAL = [
 const CORE = ["Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities",
   "Users", "Audit", "Health", "Settings", "My Account", "Help"];
 const allOff = Object.fromEntries(OPTIONAL.map(([k]) => [k, false]));
-const link = (name: string) => screen.queryByRole("link", { name: new RegExp(`^${name.replace("&", "\\&")}$`) });
+// An exact string: "Logs" must not match "Audit logs", and nothing needs escaping.
+const link = (name: string) => screen.queryByRole("link", { name });
 
 describe("optional sections follow Settings → Side menu", () => {
   beforeEach(() => {
