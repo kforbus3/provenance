@@ -14,10 +14,12 @@ schema migrations apply automatically on startup; deploy notes call out anything
   curl 8.12, busybox, libxml2, expat, musl, pcre2, libxslt, tiff, libpng and brotli
   with fixes long published: 79 image-scan findings, 32 of them high severity. It now
   runs `nginx:1.30-alpine`, the maintained stable branch (OpenSSL 3.5.10, curl
-  8.23; verified with the same config, routes and headers as before). The image
-  build also runs `apk upgrade`, because Alpine publishes fixes before the nginx
-  image is rebuilt with them: busybox r32 and zlib 1.4 were already out while the
-  image still carried r31 and 1.3.2.
+  8.23; verified with the same config, routes and headers as before).
+- **Both images run `apk upgrade` when built.** Alpine publishes fixes before its
+  base images are rebuilt with them: busybox r32 (a high-severity fix) and zlib
+  1.4 were already out while `nginx:1.30-alpine` and `alpine:3.24` still carried
+  r31 and 1.3.2. The image scans now report nothing for the web image and only a
+  disputed note for the backend (below).
 - **Go modules:** gosaml2 0.12.0 (panics on crafted encrypted assertions;
   unsigned logout responses now rejected, which Provenance never relied on),
   go-jose 4.1.9, chi 5.5.0, `x/net` 0.65.0, `x/crypto` 0.61.0. govulncheck now
