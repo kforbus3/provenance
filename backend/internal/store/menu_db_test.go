@@ -40,7 +40,7 @@ func TestMenuChoicesSeedOnceAndMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usage: %v", err)
 	}
-	for _, k := range []string{"databases", "kubernetes", "sessions", "proxmox", "approvals"} {
+	for _, k := range []string{"databases", "kubernetes", "sessions", "proxmox", "approvals", "imaging"} {
 		if _, ok := usage[k]; !ok {
 			t.Errorf("usage has no %q", k)
 		}
