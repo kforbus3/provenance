@@ -90,13 +90,10 @@ interface NavItem {
   // is every deployment, and the permission is granted by default — so the first
   // thing a new operator sees in the sidebar is a feature that does nothing.
   assistantOnly?: boolean;
-  // Hidden unless this deployment actually has the subsystem (from /auth/me
-  // `features`). A permanent link to a page whose only content explains that nobody
-  // deployed the thing is clutter with a permission check on it.
-  //
-  // Only DEPLOYMENT-level absence belongs here. "Configured but empty" is not the
-  // same as "not available" — hiding Databases because none are registered would
-  // remove the only route to registering the first one.
+  // An optional section: shown only when turned on in Settings → General → Side
+  // menu (from /auth/me `features`; backend package menu). Entries without one are
+  // the core menu every install shows. Hiding an entry hides the link only: the
+  // page still opens from a link or bookmark, with its usual permission check.
   feature?: string;
 }
 
@@ -122,7 +119,7 @@ export const NAV_TOP: NavItem[] = [
 // so wherever it was grouped, that group appeared for every user in the
 // product.
 export const NAV_BOTTOM: NavItem[] = [
-  { to: "/approvals", label: "Approvals", icon: <ApprovalIcon /> },
+  { to: "/approvals", label: "Approvals", icon: <ApprovalIcon />, feature: "approvals" },
   { to: "/security", label: "My Account", icon: <ShieldIcon /> },
   { to: "/help", label: "Help", icon: <HelpOutlineIcon /> },
 ];
@@ -139,20 +136,20 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       // the two questions -- "what is this machine" and "what should it be
       // running" -- are asked together.
       { to: "/stacks", label: "Containers", icon: <ViewInArIcon />, perm: "Host.View" },
-      { to: "/proxmox", label: "Proxmox", icon: <MemoryIcon />, perm: "System.Configure" },
+      { to: "/proxmox", label: "Proxmox", icon: <MemoryIcon />, perm: "System.Configure", feature: "proxmox" },
       { to: "/terminals", label: "Terminals", icon: <TerminalIcon />, perm: "Host.Connect" },
-      { to: "/databases", label: "Databases", icon: <StorageIcon />, perm: "Database.Connect" },
-      { to: "/kubernetes", label: "Kubernetes", icon: <HubIcon />, perm: "Kubernetes.Access" },
+      { to: "/databases", label: "Databases", icon: <StorageIcon />, perm: "Database.Connect", feature: "databases" },
+      { to: "/kubernetes", label: "Kubernetes", icon: <HubIcon />, perm: "Kubernetes.Access", feature: "kubernetes" },
       { to: "/logs", label: "Logs", icon: <ArticleIcon />, perm: "Logs.View", feature: "logs" },
-      { to: "/sessions", label: "Session Replay", icon: <HistoryIcon />, perm: "Session.Replay" },
+      { to: "/sessions", label: "Session Replay", icon: <HistoryIcon />, perm: "Session.Replay", feature: "sessions" },
     ],
   },
   {
     title: "Automation",
     items: [
       { to: "/automation", label: "Automation", icon: <PlaylistPlayIcon />, perm: "Playbook.Edit" },
-      { to: "/schedules", label: "Schedules", icon: <ScheduleIcon />, perm: "Schedule.Manage" },
-      { to: "/jobs", label: "Jobs", icon: <WorkHistoryIcon />, perm: "System.Configure" },
+      { to: "/schedules", label: "Schedules", icon: <ScheduleIcon />, perm: "Schedule.Manage", feature: "schedules" },
+      { to: "/jobs", label: "Jobs", icon: <WorkHistoryIcon />, perm: "System.Configure", feature: "jobs" },
     ],
   },
   {
@@ -160,17 +157,17 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "Provisioning",
     items: [
       { to: "/imaging", label: "Imaging", icon: <AlbumIcon />, perm: "Imaging.View", feature: "imaging" },
-      { to: "/enrollment", label: "Enrollment", icon: <CloudUploadIcon />, perm: "Host.Enroll" },
+      { to: "/enrollment", label: "Enrollment", icon: <CloudUploadIcon />, perm: "Host.Enroll", feature: "enrollment" },
     ],
   },
   {
     title: "Security",
     items: [
       { to: "/vulnerabilities", label: "Vulnerabilities", icon: <BugReportIcon />, perm: "Host.Scan" },
-      { to: "/network-exposure", label: "Network exposure", icon: <RadarIcon />, perm: "Host.Scan" },
-      { to: "/vault", label: "Credentials", icon: <KeyIcon />, perm: "Credential.View" },
-      { to: "/certificates", label: "Certificates", icon: <VpnKeyIcon />, perm: "Certificate.Manage" },
-      { to: "/lifecycle", label: "Expiry & Rotation", icon: <HourglassBottomIcon />, perm: "System.Configure" },
+      { to: "/network-exposure", label: "Network exposure", icon: <RadarIcon />, perm: "Host.Scan", feature: "network-exposure" },
+      { to: "/vault", label: "Credentials", icon: <KeyIcon />, perm: "Credential.View", feature: "credentials" },
+      { to: "/certificates", label: "Certificates", icon: <VpnKeyIcon />, perm: "Certificate.Manage", feature: "certificates" },
+      { to: "/lifecycle", label: "Expiry & Rotation", icon: <HourglassBottomIcon />, perm: "System.Configure", feature: "lifecycle" },
     ],
   },
   {
@@ -179,11 +176,11 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "Identity & Policy",
     items: [
       { to: "/users", label: "Users", icon: <PeopleIcon />, perm: "User.Edit" },
-      { to: "/roles", label: "Roles", icon: <SecurityIcon />, perm: "Role.Edit" },
-      { to: "/groups", label: "Groups", icon: <GroupWorkIcon />, perm: "Group.Edit" },
-      { to: "/service-accounts", label: "Service Accounts", icon: <ApiIcon />, perm: "ServiceAccount.Manage" },
-      { to: "/access-policies", label: "Access Policies", icon: <GavelIcon />, perm: "AccessPolicy.Manage" },
-      { to: "/command-policy", label: "Command Control", icon: <PolicyIcon />, perm: "CommandPolicy.Manage" },
+      { to: "/roles", label: "Roles", icon: <SecurityIcon />, perm: "Role.Edit", feature: "roles" },
+      { to: "/groups", label: "Groups", icon: <GroupWorkIcon />, perm: "Group.Edit", feature: "groups" },
+      { to: "/service-accounts", label: "Service Accounts", icon: <ApiIcon />, perm: "ServiceAccount.Manage", feature: "service-accounts" },
+      { to: "/access-policies", label: "Access Policies", icon: <GavelIcon />, perm: "AccessPolicy.Manage", feature: "access-policies" },
+      { to: "/command-policy", label: "Command Control", icon: <PolicyIcon />, perm: "CommandPolicy.Manage", feature: "command-control" },
     ],
   },
   {
@@ -191,9 +188,9 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "Compliance",
     items: [
       { to: "/audit", label: "Audit", icon: <GavelIcon />, perm: "Audit.View" },
-      { to: "/reports", label: "Reports", icon: <AssessmentIcon />, perm: "Audit.View" },
-      { to: "/behavior", label: "Behavior", icon: <InsightsIcon />, perm: "Audit.View" },
-      { to: "/access-reviews", label: "Access Reviews", icon: <FactCheckIcon />, perm: "AccessReview.Manage" },
+      { to: "/reports", label: "Reports", icon: <AssessmentIcon />, perm: "Audit.View", feature: "reports" },
+      { to: "/behavior", label: "Behavior", icon: <InsightsIcon />, perm: "Audit.View", feature: "behavior" },
+      { to: "/access-reviews", label: "Access Reviews", icon: <FactCheckIcon />, perm: "AccessReview.Manage", feature: "access-reviews" },
     ],
   },
   {
@@ -201,7 +198,7 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "System",
     items: [
       { to: "/system-health", label: "Health", icon: <MonitorHeartIcon />, perm: "System.Configure" },
-      { to: "/disaster-recovery", label: "Disaster Recovery", icon: <SyncAltIcon />, perm: "DR.Manage" },
+      { to: "/disaster-recovery", label: "Disaster Recovery", icon: <SyncAltIcon />, perm: "DR.Manage", feature: "disaster-recovery" },
       { to: "/settings", label: "Settings", icon: <SettingsIcon />, perm: "System.Configure" },
     ],
   },
@@ -301,18 +298,19 @@ export function AppLayout() {
   const collapsed = useUIStore((s) => s.navCollapsed);
   const toggleNavSection = useUIStore((s) => s.toggleNavSection);
 
-  // Is the subsystem behind this entry present in this deployment?
+  // Is this optional section turned on in Settings → General → Side menu?
   //
-  // Hidden only when the backend says it is absent. An older backend sends no
-  // `features` at all, and hiding working pages because a field was missing is a
-  // worse failure than showing one that explains itself — so absence means
-  // "unknown", not "off". (Ask goes the other way: its status endpoint always
-  // answers on a current backend, and a link that appears and then vanishes is
-  // worse than one that appears a moment late.)
+  // Hidden only when the backend says it is off. The backend answers for every
+  // section, so a missing key means an older backend that knows nothing of the
+  // setting, and hiding working pages because a field was missing is a worse
+  // failure than showing them -- absence means "unknown", not "off". (Ask goes
+  // the other way: its status endpoint always answers on a current backend, and
+  // a link that appears and then vanishes is worse than one that appears a moment
+  // late.)
   //
   // A function rather than an inline clause: written inline it needed a `||`, which
   // binds looser than the `&&` chain around it and quietly made EVERY entry visible.
-  const deployed = (f?: string) => f === undefined || features[f] !== false;
+  const turnedOn = (f?: string) => f === undefined || features[f] !== false;
 
   // Shown only if the user could actually open it. The sidebar has always
   // mirrored the routes' own permission checks rather than keeping a second
@@ -322,7 +320,7 @@ export function AppLayout() {
     (!item.providerOnly || showProvider) &&
     (!item.hubOnly || isHub) &&
     (!item.assistantOnly || assistantConfigured) &&
-    deployed(item.feature);
+    turnedOn(item.feature);
 
   // "/" would prefix-match every path, so it alone is matched exactly.
   const isSelected = (to: string) =>

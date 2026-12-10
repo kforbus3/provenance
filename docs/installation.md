@@ -43,36 +43,39 @@ cd provenance
 
 ## 3. Configure
 
-Copy the example environment file and edit it:
+Create `.env` with every secret already generated:
 
 ```bash
-cp .env.example .env
+make env
 ```
 
-At minimum, set strong secrets. Generate each with `openssl rand`:
+For a production server, start from the production profile instead:
 
 ```bash
-# 32+ byte random secrets
-openssl rand -hex 32   # use for PROV_JWT_SECRET
-openssl rand -hex 32   # use for PROV_CSRF_SECRET
-openssl rand -hex 32   # use for PROV_CA_PASSPHRASE   (encrypts the CA private key)
-openssl rand -hex 32   # use for POSTGRES_PASSWORD
-openssl rand -hex 32   # use for PROV_BACKUP_PASSPHRASE (must differ from the CA passphrase)
+make env-production
 ```
 
-Key settings in `.env`:
+Either way the file is created mode `0600` with all twelve secrets filled in, and
+an existing `.env` is never touched (regenerating a secret an install already uses
+would lock it out of its own CA key, audit chain and backups). Then edit two lines,
+three on a single-server install:
 
 | Setting | Set it to |
 |---|---|
-| `PROV_ENV` | `production` (enables fail-closed validation of the secrets below) |
-| `PROV_PUBLIC_URL` | The URL users will reach, e.g. `https://provenance.example.com` |
-| `PROV_JWT_SECRET` | A generated secret (signs access tokens) |
-| `PROV_CSRF_SECRET` | A generated secret |
-| `PROV_CA_PASSPHRASE` | A generated secret (guard this — it encrypts the SSH CA key) |
-| `POSTGRES_PASSWORD` | A generated secret |
-| `PROV_BACKUP_PASSPHRASE` | A generated secret **distinct** from the CA passphrase (required in production; backups contain every at-rest secret) |
-| `PROV_COOKIE_SECURE` | `true` in production (cookies only over HTTPS) |
-| `PROV_WG_JUMP_ENDPOINT` | The address:port managed hosts will dial to reach the jump host (public/LAN IP or DNS + UDP port), if you use the WireGuard overlay |
+| `PROV_ENV` | `production` for any real deployment (it refuses to start with missing or weak secrets) |
+| `PROV_PUBLIC_URL` | The URL users reach, e.g. `https://provenance.example.com`. Secure cookies, passkeys and single sign-on all follow from it |
+| `PROV_WG_JUMP_ENDPOINT` | `make up-single` only: the address:port managed hosts dial to reach the jump host (public or LAN IP/DNS + UDP port) |
+
+That is everything Provenance needs to start. Session lengths, rate limits, scan
+and playbook time limits, the log collector, retention, the update channel, and
+which sections the menu shows are all set in **Settings** after you sign in, and
+apply without a restart ([Settings and the
+environment](./admin-guide.md#settings-and-the-environment)).
+
+**Keep a copy of `PROV_BACKUP_PASSPHRASE` somewhere other than this server.** A
+backup cannot be restored without it, and it is not inside the backups. The other
+generated secrets, and what changing one later does, are described in
+`.env.example`.
 
 > **In production the backend refuses to start on several checks.** Failing fast
 > here is deliberate: each of these is a setting that would otherwise let the
@@ -80,27 +83,23 @@ Key settings in `.env`:
 >
 > - **Weak or missing secrets** — `PROV_JWT_SECRET` (≥32 bytes),
 >   `PROV_CSRF_SECRET`, `PROV_CA_PASSPHRASE`, `PROV_AUDIT_HMAC_KEY`,
->   `PROV_ANSIBLE_RUNNER_TOKEN`.
+>   `PROV_ANSIBLE_RUNNER_TOKEN`. `make env` generates all of them.
 > - **`PROV_PUBLIC_URL` still pointing at localhost.** This is the address
 >   browsers and identity providers are told to use, so a wrong one boots cleanly
 >   and then breaks single sign-on, passkeys and every terminal WebSocket
 >   separately, none of them saying why.
-> - **`PROV_COOKIE_SECURE=false` while `PROV_PUBLIC_URL` is `https://`.**
->   Session cookies would be sent without the `Secure` flag and no HSTS header
->   set. Plain `http://` is warned about rather than refused — a deployment on a
->   trusted private network genuinely cannot set `Secure`, or nobody can log in.
+> - **`PROV_COOKIE_SECURE=false` while `PROV_PUBLIC_URL` is `https://`.** Leave
+>   `PROV_COOKIE_SECURE` unset: it follows the URL (https gives secure cookies;
+>   plain `http://` on a trusted private network does not, or nobody could log in).
 >
-> **`.env.example` trips two of these on purpose**: it ships
-> `PROV_PUBLIC_URL=http://localhost:8080` and `PROV_COOKIE_SECURE=false`, which
-> are right for a laptop and wrong for a server. For a production install start
-> from **`.env.production.example`** instead, which has the correct values.
->
-> In production, the backend also refuses to start with weak or missing secrets. Do not
-> reuse the CA passphrase as the backup passphrase — one leak would then decrypt both.
+> **`.env.example` is set up for a laptop** (`PROV_ENV=development`,
+> `PROV_PUBLIC_URL=http://localhost:8080`). Change both for a server, or start
+> from `.env.production.example`. Do not reuse the CA passphrase as the backup
+> passphrase: one leak would then decrypt both.
 
-The full list of environment variables (retention windows, monitor concurrency,
-metric history, rate limits, WireGuard, MFA/WebAuthn, tracing) is documented in the
-[Deployment Guide](./deployment.md#3-configuration-environment).
+The variables that remain (sidecar wiring, overlay addressing, proxies,
+multi-tenancy, federation) are documented in `.env.example` and the [Deployment
+Guide](./deployment.md#3-configuration-environment).
 
 ---
 
@@ -215,6 +214,13 @@ breaks.
 | 5 | **Harden it** — [Deployment Guide](./deployment.md#7-post-deploy-hardening-checklist), [Internet Exposure](./internet-exposure.md) | 30 min | Safe to expose, and safe to leave running |
 | 6 | **Learn the recovery paths before you need them** — [Break-Glass](./break-glass.md), [Disaster Recovery](./disaster-recovery.md) | read once | A way back in when the usual way is gone |
 
+**The menu starts small.** It shows the entries every install needs (Dashboard,
+Hosts, Containers, Terminals, Automation, Vulnerabilities, Users, Audit, Health,
+Settings). Turn on the sections you use in **Settings → General → Side menu**:
+Logs once the collector from step 3 is up, Schedules, Credentials, Proxmox,
+Kubernetes and the rest ([The side menu](./admin-guide.md#the-side-menu)). An
+install upgraded from an earlier version keeps every section it already had data in.
+
 Steps 1–3 are the ones that change what the product *is*: after them you can reach
 any machine, see what it is running, and read what it said. Everything later is
 about running it safely for other people.
@@ -222,7 +228,7 @@ about running it safely for other people.
 ### Beyond the basics
 
 Once that is in place, these are independent and can be added whenever the need
-appears: [container updates](./containers.md), [image building and A/B
+appears (each has a section to turn on in Settings → General → Side menu): [container updates](./containers.md), [image building and A/B
 rollouts](./imaging.md), [Kubernetes](./kubernetes.md),
 [databases](./database.md), [vulnerability scanning](./security-guide.md),
 [access policies](./access-policies.md) and [automation](./automation.md).

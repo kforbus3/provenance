@@ -10,7 +10,7 @@ hash-chained audit log.
 Everything runs in Docker — no local Go/Node/Postgres toolchain needed.
 
 ```sh
-make env      # create .env from .env.example
+make env      # create .env from .env.example, with every secret generated
 make up       # build & start the full stack + test fabric
 make test     # run backend + frontend tests
 ```

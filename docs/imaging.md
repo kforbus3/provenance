@@ -1,5 +1,7 @@
 # Imaging and OS updates
 
+> **Imaging** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)). It also needs the image builder (`make up-imaging`).
+
 Provenance manages a machine's whole life. Most of this product manages
 machines that already exist — access, sessions, policy, audit. This part builds
 the operating system they run and puts it on their disks: an A/B image builder,

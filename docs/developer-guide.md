@@ -68,7 +68,7 @@ sign-in.
 ## Quick start
 
 ```sh
-make env      # create .env from .env.example if missing
+make env      # create .env from .env.example if missing, with every secret generated
 make up       # build & start the full stack + test fabric
 make ps       # show running services
 make logs     # tail logs
@@ -89,7 +89,8 @@ complete the **bootstrap** flow (see [Admin Guide](./admin-guide.md)).
 | Target | What it does |
 |--------|--------------|
 | `make help` | List all targets |
-| `make env` | Create `.env` from `.env.example` if missing |
+| `make env` | Create `.env` from `.env.example` if missing, generating every secret (`deploy/scripts/gen-env.sh`) |
+| `make env-production` | The same from `.env.production.example`, for a server |
 | `make up` | Build & start full stack + test fabric |
 | `make up-app` | Start only the application stack |
 | `make down` | Stop the stack |

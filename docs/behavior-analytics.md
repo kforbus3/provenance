@@ -1,5 +1,7 @@
 # Behavior analytics (UEBA)
 
+> **Behavior** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)).
+
 Behavior analytics surfaces access patterns that deviate from a user's established baseline,
 computed from Provenance's own session records — explainable statistics, no machine learning and no
 external dependency. It's an **advisory** signal layered on the tamper-evident audit log: verify

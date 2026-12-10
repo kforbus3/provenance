@@ -1,5 +1,7 @@
 # Access policies (ABAC)
 
+> **Access Policies** is an optional section of the side menu: an administrator turns it on in **Settings → General → Side menu** ([The side menu](./admin-guide.md#the-side-menu)); **Approvals**, where requests wait, is another.
+
 Access policies add **attribute-based access control** on top of role-based access control
 (RBAC). An RBAC role grants a user the ability to reach a set of hosts; an access policy can then
 **deny** a specific connection based on context — which host, and when — that roles alone can't

@@ -5,6 +5,37 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### A shorter menu, with the rest a setting away
+
+**The menu listed 34 pages, most for features a given install never uses.** It
+now shows the entries every install needs (Dashboard, Hosts, Containers,
+Terminals, Automation, Vulnerabilities, Users, Audit, Health, Settings, My Account,
+Help), and the other 23 are optional sections turned on in **Settings → General →
+Side menu**, grouped under the headings they appear under.
+
+- **Nothing you use disappears.** An install starting without saved choices gets
+  them once: every section it already has data in (a registered database, a
+  stored credential, a recording, a configured log collector or Proxmox, …) is on,
+  the rest off. A new install starts with the core menu.
+- **Hiding is cosmetic.** The page still opens from a link or bookmark, with its
+  usual permission check, and its background work keeps running. Permissions
+  still decide what each person sees within the sections that are on.
+- Changes apply at once (the menu reloads after saving), are audited as
+  `settings.menu`, and are served in `/auth/me` as `features`. API: `GET`/`PUT
+  /api/v1/settings/menu`.
+- Imaging and Logs used to hide themselves when the image builder or the log
+  collector was missing; they are ordinary sections now, on when switched on.
+
+### Easier to set up
+
+- **`make env-production`** creates a production `.env` with every secret
+  generated, beside `make env` for a laptop. The installation guide, the README
+  and the deployment guide now start from it: generate, set `PROV_PUBLIC_URL`,
+  start.
+- Every guide that covers an optional section says where to turn it on.
+
 ## v2.2.18 — 2026-12-09
 
 ### Security updates

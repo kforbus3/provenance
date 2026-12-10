@@ -194,6 +194,12 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 		cancel()
 	}
 	rt.OnChange(func(t *config.Tunables) { telemetry.SetLevel(t.LogLevel) })
+	// The side menu of an install that has never chosen one (package menu).
+	if !standby {
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		seedMenu(sctx, st, cfg, log)
+		cancel()
+	}
 	authSvc := auth.NewService(st, cfg, log)
 	caMgr := ca.New(st, cfg)
 	vault := identity.NewVault()

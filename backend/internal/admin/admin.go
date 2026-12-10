@@ -91,6 +91,8 @@ func Mount(r chi.Router, d *app.Deps) {
 
 		// System settings
 		pr.With(d.Auth.RequirePermission("System.Configure")).Get("/settings", h.listSettings)
+		pr.With(d.Auth.RequirePermission("System.Configure")).Get("/settings/menu", h.getMenu)
+		pr.With(d.Auth.RequirePermission("System.Configure")).Put("/settings/menu", h.putMenu)
 		pr.With(d.Auth.RequirePermission("System.Configure")).Get("/settings/{key}", h.getSetting)
 		pr.With(d.Auth.RequirePermission("System.Configure")).Put("/settings/{key}", h.setSetting)
 	})

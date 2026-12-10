@@ -65,7 +65,20 @@ make logs       # tail service logs
 make down       # stop services; volumes remain
 ```
 
-For a production deployment, begin with the
+## Run it on a server
+
+```bash
+make env-production   # .env with every secret generated
+$EDITOR .env          # set PROV_PUBLIC_URL (and PROV_WG_JUMP_ENDPOINT)
+make up-single        # the whole stack, jump host included
+```
+
+That is all the server needs. Session lengths, rate limits, time limits, log
+collection, notifications and backups are set in **Settings** after the first
+sign-in, and the menu starts with the essentials: **Settings → General → Side
+menu** adds the sections you use.
+
+For the details, begin with the
 [installation guide](docs/installation.md), then follow its
 [Make it useful](docs/installation.md#8-make-it-useful--the-order-to-do-things-in)
 sequence: enroll hosts, add people, configure log collection, and harden the
