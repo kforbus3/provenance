@@ -23,7 +23,9 @@ schema migrations apply automatically on startup; deploy notes call out anything
 - **Go modules:** gosaml2 0.12.0 (panics on crafted encrypted assertions;
   unsigned logout responses now rejected, which Provenance never relied on),
   go-jose 4.1.9, chi 5.5.0, `x/net` 0.65.0, `x/crypto` 0.61.0. govulncheck now
-  reports nothing, called or not. Toolchain go1.26.12.
+  reports nothing, called or not. Toolchain go1.26.12. Trivy still lists
+  CVE-2026-97050 against the Go 1.26.12 standard library as a note; neither Go's
+  vulnerability database nor OSV knows of it for 1.26, so it is not acted on.
 - **SAML sign-in is now tested through the signature check itself:** responses
   signed whole or assertion-only are accepted; tampered, unsigned, wrongly signed
   and wrapped ones are refused. The tests pass on the old and new library alike,
