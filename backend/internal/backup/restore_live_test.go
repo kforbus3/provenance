@@ -71,6 +71,15 @@ func TestRestoreOverAMigratedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create backup: %v", err)
 	}
+	// Written compressed: the SQL inside the encryption is a gzip stream. Production's
+	// uncompressed backups were 2.3 GB each for a dump that gzips to 305 MB.
+	dec := exec.Command("openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-pass", "env:PROV_BK_PASS",
+		"-in", dir+"/"+info.Name)
+	dec.Env = append(os.Environ(), "PROV_BK_PASS=restore-test-passphrase")
+	plain, derr := dec.Output()
+	if derr != nil || len(plain) < 2 || plain[0] != 0x1f || plain[1] != 0x8b {
+		t.Fatalf("the new backup is not gzip inside its encryption (err=%v, %d bytes)", derr, len(plain))
+	}
 
 	// The database moves on: a new table with a dependency, exactly the shape that
 	// broke an in-place restore, plus a row that must not survive.

@@ -40,6 +40,8 @@ const (
 	runwayWarnDays    = 14  // project-full horizon that warrants a warning
 	runwayCritDays    = 3   // ...and a critical
 	minDailyDecline   = 0.1 // %/day of disk decline below which trend is noise
+	cleanupRisePct    = 5   // free-% rise between samples that starts a new fit
+	minFitSpanDays    = 0.5 // history a fit needs before it may project anything
 	maxRunwayAnalyses = 50  // cap per-host history queries per computation
 )
 
@@ -303,8 +305,17 @@ func (s *Service) diskRunwayDays(ctx context.Context, hostID uuid.UUID) (days fl
 // TrendFilling, TrendSteady (flat or rising), or TrendUnknown (too few samples to
 // fit) -- and, when filling, the days until full and a confidence label derived
 // from how well the line fits (R²: a steady decline reads high, a noisy one low).
+//
+// The fit starts after the last cleanup (see sinceLastCleanup). Space that was used
+// and then freed again says nothing about how fast the disk fills now, and a line
+// drawn across the sawtooth said "full in ~10 days" for a week after each cleanup:
+// devbox filled to 3.5% free, was cleaned to 32%, sat flat there for two days, and
+// still alerted, because the week's fit ran from the 40% before the build to the
+// 31% after the cleanup.
 func projectRunway(xs, ys []float64) (days float64, confidence, trend string) {
-	if len(xs) < 4 {
+	start := sinceLastCleanup(ys)
+	xs, ys = xs[start:], ys[start:]
+	if len(xs) < 4 || xs[len(xs)-1]-xs[0] < minFitSpanDays {
 		return 0, "", TrendUnknown
 	}
 	slope, intercept, r2, fit := linreg(xs, ys)
@@ -328,6 +339,22 @@ func projectRunway(xs, ys []float64) (days float64, confidence, trend string) {
 		return 0, conf, TrendFilling // already effectively full
 	}
 	return projectedFree / dailyDecline, conf, TrendFilling
+}
+
+// sinceLastCleanup returns the index of the first sample after the most recent rise
+// in free space of at least cleanupRisePct points from one sample to the next, or 0
+// when there was none.
+//
+// The threshold is a cleanup's size, not routine churn's: a nightly backup rotation
+// or a log rotation frees a little and is part of the steady rate the line should
+// see, while deleting a build tree or pruning images frees a step at once.
+func sinceLastCleanup(ys []float64) int {
+	for i := len(ys) - 1; i > 0; i-- {
+		if ys[i]-ys[i-1] >= cleanupRisePct {
+			return i
+		}
+	}
+	return 0
 }
 
 // linreg returns the least-squares slope, intercept, and coefficient of

@@ -5,6 +5,43 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.2.21 — 2026-12-10
+
+### Disk alerts that outlived the cleanup, and the disk use behind them
+
+**devbox kept alerting "disk full in ~10 days" two days after a cleanup left it flat at 31%
+free, and the production host alerted "full in ~9 days" after one evening of deploys.**
+The runway projection fitted one line to a week of samples, so a build that filled the disk
+and the cleanup that emptied it read as a steady decline for a week afterwards. On the
+production host the alert was real: three things were using the disk that should not have.
+
+- **The runway fit starts again after a cleanup.** A rise in free space of 5 points or more
+  between samples begins a new fit, and a fit needs half a day of samples before it projects
+  anything. Routine churn (a nightly backup rotation, log rotation) frees less than that and
+  stays part of the rate. Tested with devbox's real week, which the old fit called "full in
+  13 days".
+- **Database backups are gzip-compressed** inside the encryption (`pg_dump -Z 6`). They were
+  plain SQL: 2.3 GB each, seven kept, 16 GB of a 92 GB disk, for a dump that gzips to about
+  300 MB. Verify and restore read both kinds, so existing backups still restore; the offline
+  one-liner gains `gzip -dcf`, which also passes an old, uncompressed backup through
+  unchanged. Verify reports a damaged compressed stream by name. A restore whose `psql`
+  fails no longer waits up to an hour on the decryptor before saying so.
+- **`make redeploy-single` clears what each rebuild leaves behind:** the untagged images it
+  replaced and build cache past the newest 5 GB. Six deploys in one evening had taken the
+  production host from 33% to 18% free. Tagged images (`:rollback`, the imaging builders)
+  are never pruned, and a test fails if the target ever prunes with `-a`.
+- **The grype scanner removes abandoned database downloads.** A `grype db update` killed by
+  its 15-minute timeout while unpacking left a 2.2 GB half-database in the scanner's volume
+  for a month. Downloads older than twice the update timeout are swept before each update
+  or import; a download in progress and the database in use are never touched.
+
+**Deploy notes:** none required. The first compressed backup is written at the next
+scheduled run; the uncompressed ones age out through the retention count. On an install
+deployed before this release, `docker image prune -f && docker builder prune -f
+--keep-storage 5GB` reclaims what earlier deploys left.
+
+---
+
 ## v2.2.20 — 2026-12-09
 
 ### Proxmox backups with a read-only token

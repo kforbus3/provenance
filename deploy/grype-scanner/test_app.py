@@ -209,6 +209,31 @@ def test_sweep_ignores_anything_it_did_not_create(tmp_path):
     assert os.path.exists(other), "deleted a directory belonging to something else"
 
 
+def test_db_sweep_removes_an_abandoned_download_and_keeps_the_database(tmp_path, monkeypatch):
+    """A killed `grype db update` leaves grype-db-download*/ beside the live
+    database. The sweep takes the leftover and nothing else: not the schema
+    directory holding the database in use, not a download still in progress."""
+    import app as appmod
+    root = str(tmp_path)
+    leftover = _tree(root, "grype-db-download2084353696", age_s=30 * 86400)
+    inflight = _tree(root, "grype-db-download55", age_s=60)
+    live = _tree(root, "6", age_s=30 * 86400)
+    monkeypatch.setattr(appmod, "DB_CACHE_DIR", root)
+
+    assert appmod._sweep_db_downloads() >= 2048
+
+    assert not os.path.exists(leftover)
+    assert os.path.exists(inflight), "removed a download that was still running"
+    assert os.path.exists(live), "removed the database in use"
+
+
+def test_db_sweep_does_not_touch_scan_scratch(tmp_path):
+    root = str(tmp_path)
+    scan = _tree(root, "stereoscope-1", age_s=99999)
+    _sweep_scan_temp(root=root, max_age=3600, prefixes=("grype-db-download",))
+    assert os.path.exists(scan)
+
+
 def test_packages_from_cyclonedx_keeps_packages_and_the_os_and_drops_files():
     doc = {"components": [
         {"type": "library", "name": "openssl", "version": "3.5.8-r0",

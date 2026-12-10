@@ -69,7 +69,8 @@ STALE_TMP_AGE = max(2 * SCAN_TIMEOUT, SCAN_TIMEOUT_MAX + 600, 3600)
 _TMP_PREFIXES = ("prov-scan-", "stereoscope-", "syft-cataloger-")
 
 
-def _sweep_scan_temp(root: str = SCAN_TMP_ROOT, max_age: int = STALE_TMP_AGE) -> int:
+def _sweep_scan_temp(root: str = SCAN_TMP_ROOT, max_age: int = STALE_TMP_AGE,
+                     prefixes: tuple = _TMP_PREFIXES) -> int:
     """Delete scratch trees an earlier run left behind. Returns bytes freed.
 
     These accumulate because of how a timeout kills a scan: subprocess.run sends
@@ -87,7 +88,7 @@ def _sweep_scan_temp(root: str = SCAN_TMP_ROOT, max_age: int = STALE_TMP_AGE) ->
     except OSError:
         return 0
     for name in entries:
-        if not name.startswith(_TMP_PREFIXES):
+        if not name.startswith(prefixes):
             continue
         path = os.path.join(root, name)
         try:
@@ -539,9 +540,27 @@ def db_status():
     return PlainTextResponse(_db_status_text())
 
 
+# grype downloads and unpacks a new database into a temporary directory beside the
+# current one, then moves it into place. A run killed by DB_TIMEOUT (SIGKILL, from
+# subprocess.run) never gets to remove it: on production one update hit the
+# 15-minute limit while unpacking, and its 2.2GB half-database sat in the volume for
+# a month. Anything older than this was left by a run that is certainly over.
+DB_DOWNLOAD_PREFIXES = ("grype-db-download",)
+STALE_DB_DOWNLOAD_AGE = max(2 * DB_TIMEOUT, 3600)
+
+
+def _sweep_db_downloads() -> int:
+    freed = _sweep_scan_temp(root=DB_CACHE_DIR, max_age=STALE_DB_DOWNLOAD_AGE,
+                             prefixes=DB_DOWNLOAD_PREFIXES)
+    if freed:
+        print(f"removed {freed} bytes of abandoned grype database downloads", flush=True)
+    return freed
+
+
 @app.post("/db/update")
 def db_update():
     env = {**BASE_ENV, "GRYPE_DB_AUTO_UPDATE": "true"}
+    _sweep_db_downloads()
     _forget_db_status()
     proc = subprocess.run(["grype", "db", "update"], capture_output=True, env=env, timeout=DB_TIMEOUT)
     _forget_db_status()
@@ -563,6 +582,7 @@ async def db_import(request: Request):
         f.write(body)
         path = f.name
     try:
+        _sweep_db_downloads()
         _forget_db_status()
         proc = subprocess.run(["grype", "db", "import", path], capture_output=True, env=BASE_ENV, timeout=DB_TIMEOUT)
         _forget_db_status()

@@ -737,15 +737,16 @@ of the `notifications` settings.)
 ## 11. Backup & restore
 
 **Settings → Backup & Restore** (`System.Configure`) produces **encrypted logical
-database backups**: `pg_dump` piped through `openssl` (AES-256-CBC, PBKDF2) into
-the backup directory.
+database backups**: `pg_dump` (gzip-compressed) piped through `openssl`
+(AES-256-CBC, PBKDF2) into the backup directory.
 
 - **Back up now**, then **list** and **download** stored backups (encrypted, or a
   **plaintext** download).
 - Optional **scheduled backups**: enable, set the **interval (hours)** and a
   **retention count** (older backups are pruned).
 - **Restore** is an offline one-liner shown in the UI:
-  `openssl enc -d … | psql`.
+  `openssl enc -d … | gzip -dcf | psql` (backups are gzip-compressed inside the
+  encryption; `-f` passes an older, uncompressed one through as it is).
 - **Off-box copies** (same page): pick an enrolled Linux host and a directory, and
   every new backup is also copied there over Provenance's own SSH — no new
   credential. The file is streamed to a temporary name, renamed, and its SHA-256
@@ -1553,7 +1554,10 @@ admin-facing features:
 - **Provenance insights** — an explainable engine (no ML) derives issues from host status
   and metric history: offline hosts, low / critically-low disk, high memory/load,
   pending security updates, and a **disk-runway projection** (days-to-full with a
-  confidence level from the trend fit). It surfaces as the Dashboard **"Needs
+  confidence level from the trend fit). The fit covers the last week of disk-free
+  samples, starting again after a cleanup (free space rising 5 points or more at
+  once), so space that was used and then reclaimed does not keep a host "filling";
+  it needs half a day of history before it projects anything. It surfaces as the Dashboard **"Needs
   attention"** card and a `GET /insights` endpoint (scoped to the caller's
   accessible hosts).
 - **Scheduled health digests** — a **daily or weekly** fleet-health digest built from

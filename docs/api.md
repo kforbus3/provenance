@@ -891,7 +891,10 @@ attention" card and the `prov_insights` assistant tool. Disk insights also carry
 their facts as fields: `freePct` (on `disk`), `runwayDays` + `confidence` (on
 `disk-runway`, and on `disk` when that host is filling), and `trend` on `disk` —
 `filling`, `steady` (low but flat or recovering) or `unknown` (too little history).
-A runway insight appears only for hosts projected to fill within 14 days.
+A runway insight appears only for hosts projected to fill within 14 days. The trend is
+fitted to the last week of samples after the most recent cleanup (a rise in free space
+of 5 points or more between samples) and needs at least half a day of them, so the
+first hours after a cleanup read `unknown`.
 
 **Scheduled health digests** — a daily/weekly fleet-health digest built from the
 same insights and delivered via notify (the `fleet.digest` event).

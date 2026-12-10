@@ -85,6 +85,7 @@ On a fresh host (or after wiping a broken one):
    ```sh
    openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:"$PROV_BACKUP_PASSPHRASE" \
      -in prov-backup-YYYYMMDD-HHMMSS.sql.enc \
+   | gzip -dcf \
    | docker compose -f deploy/compose/docker-compose.yml \
        -f deploy/compose/docker-compose.jumphost.yml exec -T postgres \
        psql -U prov -d prov
@@ -214,7 +215,7 @@ workflow genuinely needs direct root login.
    passphrase works:
    ```sh
    openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:"$PROV_BACKUP_PASSPHRASE" \
-     -in prov-backup-*.sql.enc | head
+     -in prov-backup-*.sql.enc | gzip -dcf | head
    ```
 2. Restore it into a throwaway Postgres and confirm it loads.
 3. SSH to one host with the **break-glass key** to confirm it still works.
