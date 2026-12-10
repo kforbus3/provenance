@@ -5,6 +5,29 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Proxmox backups with a read-only token
+
+**Every VM read "never backed up", and each raised a `proxmox.backup_overdue` alert, while
+the weekly backups sat on the NAS.** Proxmox lists a backup archive only to a token holding
+`Datastore.AllocateSpace` and `VM.Backup`, and a disk volume only with `VM.Config.Disk`. The
+read-only `PVEAuditor` token this integration asks for has none of them, and Proxmox answers
+with an empty list rather than a refusal. The tests used a fake API that returned the
+archives regardless, and the live checks ran as root, which sees everything.
+
+- **Last backups come from the backup jobs' task logs**, which `PVEAuditor` can read: the time
+  each guest's backup finished (in the node's time zone), merged with the archives when the
+  token can list them. Checked against vhost's real log: every VM's time matched its archive
+  plus that VM's own backup duration.
+- **A failed backup is an alert of its own** (`proxmox.backup_overdue`, "last backup failed",
+  with the error), when it is newer than the last success.
+- **The snapshot says what the token could see** (`backupHistory`, `archivesVisible`,
+  `disksVisible`, from `/access/permissions`). With nothing readable a guest shows *unknown* and
+  no alert is raised; the page explains why archives and orphans are hidden from a read-only
+  token and which privileges would show them.
+- The test fake now filters archives and disks the way Proxmox does for a read-only token.
+
 ## v2.2.19 — 2026-12-09
 
 ### A shorter menu, with the rest a setting away

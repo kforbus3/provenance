@@ -52,19 +52,36 @@ function DiskCell({ g }: { g: ProxmoxGuest }) {
   );
 }
 
-function BackupCell({ g }: { g: ProxmoxGuest }) {
+function BackupCell({ g, known }: { g: ProxmoxGuest; known: boolean }) {
   if (!g.backupJob) {
     return <Chip size="small" variant="outlined" label={g.backups ? `${g.backups} backups, no job` : "no backup job"} />;
   }
-  if (!g.lastBackupAt) return <Chip size="small" color="warning" label="never backed up" />;
+  const failed = g.backupFailedAt && (
+    <Tooltip title={`${formatDateTime(g.backupFailedAt)}: ${g.backupError ?? "failed"}`}>
+      <Chip size="small" color="error" label="last backup failed" sx={{ ml: 0.5 }} />
+    </Tooltip>
+  );
+  if (!g.lastBackupAt) {
+    // Unknown is not "never": with nothing readable the token cannot tell.
+    if (!known) {
+      return (
+        <Tooltip title="This token can read neither the backup jobs' logs nor the archives">
+          <Chip size="small" variant="outlined" label="unknown" />
+        </Tooltip>
+      );
+    }
+    return <>{<Chip size="small" color="warning" label="never backed up" />}{failed}</>;
+  }
   const age = Date.now() - new Date(g.lastBackupAt).getTime();
   const overdue = age > backupInterval(g.backupJob) + 24 * 3_600_000;
+  const kept = g.backups ? ` · ${g.backups} kept${g.backupBytes ? ` · ${fmtBytes(g.backupBytes)}` : ""}` : "";
   return (
-    <Tooltip title={`Job: ${g.backupJob} · ${g.backups} kept${g.backupBytes ? ` · ${fmtBytes(g.backupBytes)}` : ""}`}>
+    <Tooltip title={`Job: ${g.backupJob}${kept}`}>
       <span>
         <Typography variant="caption" color={overdue ? "error" : "text.primary"}>
           {formatDateTime(g.lastBackupAt)}{overdue ? " — overdue" : ""}
         </Typography>
+        {failed}
       </span>
     </Tooltip>
   );
@@ -189,12 +206,22 @@ export function ProxmoxPage() {
                     )}
                   </TableCell>
                   <TableCell><DiskCell g={g} /></TableCell>
-                  <TableCell><BackupCell g={g} /></TableCell>
+                  <TableCell><BackupCell g={g} known={!!(snapshot.backupHistory || snapshot.archivesVisible)} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </Paper>
+      )}
+
+      {settings.enabled && snapshot.syncedAt && !(snapshot.archivesVisible && snapshot.disksVisible) && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Proxmox lists backup archives only to a token that may also create backups ({"Datastore.AllocateSpace"} and
+          {" VM.Backup"}), and disk volumes only to one that may change disks ({"VM.Config.Disk"}). This token is
+          read-only, so last backups come from the backup jobs' logs, and leftover disks and backups of deleted VMs
+          {" "}are not listed. To see them, grant those privileges to the token on vhost — it would then no longer be
+          read-only.
+        </Alert>
       )}
 
       {snapshot.orphans.length > 0 && (

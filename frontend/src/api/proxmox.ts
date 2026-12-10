@@ -32,6 +32,8 @@ export interface ProxmoxGuest {
   backups: number;
   backupBytes?: number;
   backupJob?: string;
+  backupFailedAt?: string; // the newest failed backup, when newer than the last success
+  backupError?: string;
 }
 
 export interface ProxmoxOrphan {
@@ -52,6 +54,13 @@ export interface ProxmoxSnapshot {
   nodes?: string[];
   guests: ProxmoxGuest[];
   orphans: ProxmoxOrphan[];
+  // What the token could see. Proxmox lists backup archives only to a token with
+  // Datastore.AllocateSpace and VM.Backup, and disk volumes only with
+  // VM.Config.Disk; a read-only token gets empty lists, so last backups come from
+  // the backup jobs' task logs (backupHistory) and orphans are not known.
+  backupHistory?: boolean;
+  archivesVisible?: boolean;
+  disksVisible?: boolean;
 }
 
 export async function getProxmox(): Promise<{ settings: ProxmoxSettings; snapshot: ProxmoxSnapshot; running: boolean }> {

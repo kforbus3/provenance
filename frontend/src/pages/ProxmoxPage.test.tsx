@@ -53,4 +53,40 @@ describe("the Proxmox page", () => {
     expect(screen.getByText(/— overdue/)).toBeInTheDocument();
     expect(screen.getByText("Storage no guest owns (2.0 GiB)")).toBeInTheDocument();
   });
+
+  // A read-only token: Proxmox hides archives and disks from it, so last backups
+  // come from the job logs. The page must say what it cannot see, and must not
+  // call a VM "never backed up" when it simply cannot tell.
+  it("reads a read-only token's backups from the job logs and says what it cannot see", async () => {
+    const base = {
+      syncedAt: daysAgo(0), version: "9.3.1", nodes: ["vhost"], orphans: [],
+      guests: [
+        { vmid: 101, node: "vhost", name: "GitLab", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+          backups: 0, backupJob: "sun 01:00", lastBackupAt: daysAgo(3) },
+        { vmid: 124, node: "vhost", name: "devbox", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+          backups: 0, backupJob: "sun 01:00", lastBackupAt: daysAgo(10), backupFailedAt: daysAgo(3),
+          backupError: "No space left on device" },
+        { vmid: 125, node: "vhost", name: "IDS", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+          backups: 0, backupJob: "sun 01:00" },
+      ],
+    };
+    const settings = { enabled: true, apiUrl: "https://vhost:8006", tokenId: "provenance@pve!audit", secretSet: true };
+    vi.mocked(getProxmox).mockResolvedValue({ running: false, settings,
+      snapshot: { ...base, backupHistory: true, archivesVisible: false, disksVisible: false } });
+    const { unmount } = renderPage();
+    await waitFor(() => expect(screen.getByText("GitLab")).toBeInTheDocument());
+    expect(screen.getByText("last backup failed")).toBeInTheDocument();
+    expect(screen.getByText("never backed up")).toBeInTheDocument(); // IDS: the logs were read and it is in none
+    expect(screen.getByText(/This token is\s+read-only/)).toBeInTheDocument();
+    unmount();
+
+    // Nothing readable at all: unknown, not "never".
+    vi.mocked(getProxmox).mockResolvedValue({ running: false, settings,
+      snapshot: { ...base, backupHistory: false, archivesVisible: false, disksVisible: false } });
+    renderPage();
+    await waitFor(() => expect(screen.getByText("IDS")).toBeInTheDocument());
+    expect(screen.queryByText("never backed up")).not.toBeInTheDocument();
+    expect(screen.getByText("unknown")).toBeInTheDocument();
+  });
 });
+

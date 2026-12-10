@@ -36,7 +36,20 @@ type fakePVE struct {
 	fail     bool
 	authSeen string
 	now      time.Time
+	// readOnly answers as Proxmox answers a PVEAuditor token: archive and disk
+	// listings come back empty (check_volume_access filters them; it does not
+	// refuse), and /access/permissions holds the audit privileges only. Off, the
+	// token also has Datastore.AllocateSpace, VM.Backup and VM.Config.Disk.
+	readOnly bool
+	// noTasks makes the task list fail, as for a token without Sys.Audit.
+	noTasks bool
 }
+
+const (
+	upidNewest  = "UPID:vhost:0023E023:00F20B15:6B14F9E9:vzdump::root@pam:"
+	upidOlder   = "UPID:vhost:0024FA61:00F1D2B0:6B0BBF64:vzdump::root@pam:"
+	upidRunning = "UPID:vhost:00250000:00F30000:6B1E0000:vzdump::root@pam:"
+)
 
 func (f *fakePVE) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +128,46 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"name": "eth0", "ip-addresses": []any{map[string]any{"ip-address": "10.0.2.241"}}},
 			map[string]any{"name": "wgfleet", "ip-addresses": []any{map[string]any{"ip-address": "10.100.0.2"}}},
 		}}, true
+	case "/access/permissions":
+		privs := map[string]any{"Datastore.Audit": 1, "Sys.Audit": 1, "VM.Audit": 1, "VM.GuestAgent.Audit": 1, "Pool.Audit": 1}
+		if !f.readOnly {
+			privs["Datastore.AllocateSpace"], privs["VM.Backup"], privs["VM.Config.Disk"] = 1, 1, 1
+		}
+		return map[string]any{"/": privs}, true
+	case "/nodes/vhost/time":
+		return map[string]any{"timezone": "America/New_York", "time": f.now.Unix(), "localtime": f.now.Unix() - 5*3600}, true
+	case "/nodes/vhost/tasks?typefilter=vzdump&source=all&limit=60":
+		if f.noTasks {
+			return nil, false
+		}
+		return []any{
+			map[string]any{"upid": upidRunning, "type": "vzdump", "status": "", "starttime": day(0), "endtime": 0},
+			map[string]any{"upid": upidNewest, "type": "vzdump", "status": "job errors", "starttime": day(3) - 3600, "endtime": day(3)},
+			map[string]any{"upid": upidOlder, "type": "vzdump", "status": "OK", "starttime": day(10) - 3600, "endtime": day(10)},
+		}, true
+	case "/nodes/vhost/tasks/" + upidNewest + "/log?limit=100000":
+		return logLines(
+			"INFO: starting new backup job: vzdump --all 1 --exclude 107 --mode snapshot --storage nas_backup_10g",
+			"INFO: Starting Backup of VM 109 (qemu)",
+			"INFO: Backup started at 2026-12-06 01:00:09",
+			"INFO: Finished Backup of VM 109 (00:05:49)",
+			"INFO: Backup finished at 2026-12-06 01:05:58",
+			"INFO: Starting Backup of VM 124 (qemu)",
+			"INFO: Backup started at 2026-12-06 01:05:58",
+			"ERROR: Backup of VM 124 failed - vma_queue_write: write error - No space left on device",
+			"INFO: Failed at 2026-12-06 01:07:12",
+			"INFO: Backup job finished with errors",
+		), true
+	case "/nodes/vhost/tasks/" + upidOlder + "/log?limit=100000":
+		return logLines(
+			"INFO: Starting Backup of VM 109 (qemu)",
+			"INFO: Finished Backup of VM 109 (00:05:30)",
+			"INFO: Backup finished at 2026-11-29 01:05:40",
+			"INFO: Starting Backup of VM 124 (qemu)",
+			"INFO: Finished Backup of VM 124 (00:19:51)",
+			"INFO: Backup finished at 2026-11-29 01:20:00",
+			"INFO: Backup job finished successfully",
+		), true
 	case "/storage":
 		return []any{
 			map[string]any{"storage": "nas_backup_10g", "content": "backup", "shared": 1, "type": "nfs"},
@@ -122,6 +175,9 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"storage": "nas_iso_10g", "content": "iso", "shared": 1, "type": "nfs"},
 		}, true
 	case "/nodes/vhost/storage/nas_backup_10g/content?content=backup":
+		if f.readOnly {
+			return []any{}, true
+		}
 		return []any{
 			map[string]any{"volid": "nas_backup_10g:backup/vzdump-qemu-100-2026_09_13-01_00_10.vma.zst", "vmid": 100, "size": 1585773174, "ctime": day(87)},
 			map[string]any{"volid": "nas_backup_10g:backup/vzdump-qemu-109-2026_11_29-01_00_04.vma.zst", "vmid": 109, "size": 7 << 30, "ctime": day(10)},
@@ -129,6 +185,9 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"volid": "nas_backup_10g:backup/vzdump-qemu-124-2026_11_22-01_00_09.vma.zst", "vmid": "124", "size": 20 << 30, "ctime": day(17)},
 		}, true
 	case "/nodes/vhost/storage/nas_vm_storage/content?content=images":
+		if f.readOnly {
+			return []any{}, true
+		}
 		return []any{
 			map[string]any{"volid": "nas_vm_storage:109/vm-109-disk-1.raw", "vmid": 109, "size": 540672, "ctime": day(400)},
 			map[string]any{"volid": "nas_vm_storage:109/vm-109-disk-2.raw", "vmid": 109, "size": 32 << 30, "ctime": day(400)},
@@ -144,6 +203,14 @@ func (f *fakePVE) route(p string) (any, bool) {
 			"storage": "nas_backup_10g", "type": "vzdump"}}, true
 	}
 	return nil, false
+}
+
+func logLines(lines ...string) []any {
+	out := make([]any, len(lines))
+	for i, l := range lines {
+		out[i] = map[string]any{"n": i + 1, "t": l}
+	}
+	return out
 }
 
 type memStore struct {
@@ -366,4 +433,69 @@ func TestBackupIntervalReadsTheSchedule(t *testing.T) {
 
 func certPEM(der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+// A read-only token: Proxmox shows it no archives and no disk volumes, and says
+// so through an empty list, not a refusal. Last backups come from the backup
+// jobs' task logs instead, a failure newer than the last success is reported,
+// and the snapshot says the archives and orphans could not be seen -- where it
+// used to read every VM as "never backed up".
+func TestAReadOnlyTokenReadsBackupsFromTheTaskLogs(t *testing.T) {
+	s, _, f, _ := setup(t)
+	f.readOnly = true
+	if err := s.Sync(context.Background()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	snap := s.LoadSnapshot(context.Background())
+	if !snap.BackupHistory || snap.ArchivesVisible || snap.DisksVisible {
+		t.Fatalf("visibility: history=%v archives=%v disks=%v", snap.BackupHistory, snap.ArchivesVisible, snap.DisksVisible)
+	}
+	if len(snap.Orphans) != 0 {
+		t.Fatalf("orphans listed from listings the token cannot see: %v", snap.Orphans)
+	}
+	ha := guest(snap, 109)
+	// 01:05:58 in America/New_York (EST, UTC-5) on Dec 6.
+	if want := time.Date(2026, 12, 6, 6, 5, 58, 0, time.UTC); ha.LastBackupAt == nil || !ha.LastBackupAt.Equal(want) {
+		t.Fatalf("HA last backup = %v, want %v (from the newest task log, in the node's time zone)", ha.LastBackupAt, want)
+	}
+	if ha.BackupFailedAt != nil {
+		t.Errorf("HA has no failure newer than its last success: %v", ha.BackupFailedAt)
+	}
+	dev := guest(snap, 124)
+	if want := time.Date(2026, 11, 29, 6, 20, 0, 0, time.UTC); dev.LastBackupAt == nil || !dev.LastBackupAt.Equal(want) {
+		t.Fatalf("devbox last backup = %v, want %v (the older run; the newest failed)", dev.LastBackupAt, want)
+	}
+	if dev.BackupFailedAt == nil || !strings.Contains(dev.BackupError, "No space left on device") {
+		t.Fatalf("devbox failure = %v %q", dev.BackupFailedAt, dev.BackupError)
+	}
+	if dt := guest(snap, 102); dt.LastBackupAt != nil || dt.BackupJob == "" {
+		t.Fatalf("a covered VM in no task log has no backup: %+v", dt)
+	}
+}
+
+// Without Sys.Audit the task list is refused: the sync still succeeds, and the
+// snapshot says backup history is unknown rather than empty.
+func TestBackupHistoryUnknownWhenTheTaskListIsRefused(t *testing.T) {
+	s, _, f, _ := setup(t)
+	f.readOnly, f.noTasks = true, true
+	if err := s.Sync(context.Background()); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	snap := s.LoadSnapshot(context.Background())
+	if snap.Error != "" || snap.BackupHistory || snap.ArchivesVisible {
+		t.Fatalf("snapshot = error %q history %v archives %v", snap.Error, snap.BackupHistory, snap.ArchivesVisible)
+	}
+	if g := guest(snap, 109); g.LastBackupAt != nil {
+		t.Fatalf("a last backup from nowhere: %v", g.LastBackupAt)
+	}
+}
+
+func TestPermsInheritFromAncestors(t *testing.T) {
+	p := pvePerms{"/": {"VM.Audit": 1.0}, "/storage/nas": {"Datastore.AllocateSpace": 1.0}}
+	if !p.has("/vms/101", "VM.Audit") || !p.has("/storage/nas", "Datastore.AllocateSpace") {
+		t.Error("inherited or direct privilege missed")
+	}
+	if p.has("/storage/other", "Datastore.AllocateSpace") || p.has("/vms", "VM.Backup") {
+		t.Error("privilege granted where none is set")
+	}
 }

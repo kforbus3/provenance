@@ -96,6 +96,10 @@ type Guest struct {
 	// BackupJob is the schedule of a backup job that covers this guest; empty
 	// when none does.
 	BackupJob string `json:"backupJob,omitempty"`
+	// BackupFailedAt/BackupError: the newest failed backup, when it is newer than
+	// the last successful one.
+	BackupFailedAt *time.Time `json:"backupFailedAt,omitempty"`
+	BackupError    string     `json:"backupError,omitempty"`
 }
 
 // TightestFS is the guest's fullest real filesystem, or nil.
@@ -130,6 +134,13 @@ type Snapshot struct {
 	Nodes      []string   `json:"nodes,omitempty"`
 	Guests     []Guest    `json:"guests"`
 	Orphans    []Orphan   `json:"orphans"`
+	// What the token could see (see backups.go). BackupHistory: the backup jobs'
+	// task logs were read, so a guest with no LastBackupAt really has none in
+	// them. ArchivesVisible / DisksVisible: archives and disk volumes could be
+	// listed, so their counts and the orphans are complete.
+	BackupHistory   bool `json:"backupHistory"`
+	ArchivesVisible bool `json:"archivesVisible"`
+	DisksVisible    bool `json:"disksVisible"`
 }
 
 // Store is the part of store.Store the syncer uses.
@@ -484,6 +495,24 @@ func (s *Syncer) collect(ctx context.Context, set Settings) (Snapshot, error) {
 	if len(snap.Nodes) > 0 {
 		node = snap.Nodes[0]
 	}
+	// Which listings this token is allowed to see. A listing it may not see
+	// comes back empty rather than refused, so asking is the only way to tell
+	// "none" from "not shown". Unknown counts as not shown.
+	var backupStores, diskStores []string
+	for _, st := range storages {
+		for _, k := range strings.Split(st.Content, ",") {
+			switch strings.TrimSpace(k) {
+			case "backup":
+				backupStores = append(backupStores, st.Storage)
+			case "images", "rootdir":
+				diskStores = append(diskStores, st.Storage)
+			}
+		}
+	}
+	var perms pvePerms
+	if err := c.get(ctx, "/access/permissions", &perms); err == nil {
+		snap.ArchivesVisible, snap.DisksVisible = visibility(perms, backupStores, diskStores)
+	}
 	for _, st := range storages {
 		contents := strings.Split(st.Content, ",")
 		has := func(k string) bool {
@@ -497,7 +526,7 @@ func (s *Syncer) collect(ctx context.Context, set Settings) (Snapshot, error) {
 		if node == "" {
 			break
 		}
-		if has("backup") {
+		if has("backup") && snap.ArchivesVisible {
 			var items []apiContent
 			if err := c.get(ctx, fmt.Sprintf("/nodes/%s/storage/%s/content?content=backup", node, st.Storage), &items); err != nil {
 				return snap, err
@@ -523,7 +552,7 @@ func (s *Syncer) collect(ctx context.Context, set Settings) (Snapshot, error) {
 				}
 			}
 		}
-		if has("images") || has("rootdir") {
+		if (has("images") || has("rootdir")) && snap.DisksVisible {
 			var items []apiContent
 			if err := c.get(ctx, fmt.Sprintf("/nodes/%s/storage/%s/content?content=images", node, st.Storage), &items); err != nil {
 				return snap, err
@@ -552,6 +581,7 @@ func (s *Syncer) collect(ctx context.Context, set Settings) (Snapshot, error) {
 	if err := c.get(ctx, "/cluster/backup", &jobs); err != nil {
 		return snap, err
 	}
+	want := map[int]bool{}
 	for i := range guests {
 		g := &guests[i]
 		if b := backups[g.VMID]; b != nil {
@@ -559,6 +589,28 @@ func (s *Syncer) collect(ctx context.Context, set Settings) (Snapshot, error) {
 			g.LastBackupAt, g.Backups, g.BackupBytes = &last, b.n, b.bytes
 		}
 		g.BackupJob = jobFor(g.VMID, g.Node, jobs)
+		if g.BackupJob != "" {
+			want[g.VMID] = true
+		}
+	}
+	// The task logs: readable with Sys.Audit, so this works for a read-only
+	// token. A failure here leaves BackupHistory false rather than failing the
+	// sync: the guests and disks are still worth showing.
+	if node != "" {
+		if hist, herr := readBackupHistory(ctx, c, node, want); herr == nil {
+			snap.BackupHistory = true
+			for i := range guests {
+				g := &guests[i]
+				if at, ok := hist.lastOK[g.VMID]; ok && (g.LastBackupAt == nil || at.After(*g.LastBackupAt)) {
+					t := at
+					g.LastBackupAt = &t
+				}
+				if f, ok := hist.lastFail[g.VMID]; ok && (g.LastBackupAt == nil || f.At.After(*g.LastBackupAt)) {
+					t := f.At
+					g.BackupFailedAt, g.BackupError = &t, f.Err
+				}
+			}
+		}
 	}
 
 	hosts, err := s.store.AllHosts(ctx)
