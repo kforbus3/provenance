@@ -21,7 +21,9 @@ import (
 //   - what the process needs before it can reach its database (the database URL,
 //     listen address, public URL, environment name);
 //   - the master secrets that protect what the database holds, and anything
-//     shared with a sidecar container (its URL and token live in compose);
+//     shared with a sidecar container (its URL and token live in compose, and
+//     so does PROV_CONTROL_URL, which the image builder bakes into images: a
+//     value changed here would leave the two disagreeing);
 //   - switches that turn a protection off (insecure host keys, unrecorded or
 //     plaintext sessions, the shared fleet principal, peer isolation, audit-log
 //     retention): a stolen administrator session must not be able to flip those.
@@ -80,7 +82,6 @@ type Tunables struct {
 	ControlPlaneHosts     []string
 
 	// Imaging
-	ControlURL          string
 	AgentInterval       int
 	ImagingNudge        bool
 	ImagingSecretPrefix string
@@ -130,8 +131,6 @@ type SettingDef struct {
 	Pattern string `json:"-"`
 	// Trim is a set of characters stripped from both ends, as Load does.
 	Trim string `json:"-"`
-	// TrimRight is a set of characters stripped from the end, as Load does.
-	TrimRight string `json:"-"`
 }
 
 // Settings groups. The web interface places one card per group.
@@ -284,9 +283,6 @@ var SettingDefs = []SettingDef{
 		Help: "Host names or addresses that run Provenance itself; changing one asks for an extra confirmation. A \"control-plane\" tag does the same, and the jump host is found automatically."},
 
 	// Imaging
-	{Key: "imaging.control_url", Default: "", Field: "ControlURL", Env: "PROV_CONTROL_URL", Group: GroupImaging, TrimRight: "/",
-		Label: "Address imaged hosts report to", Kind: KindURL,
-		Help: "Base URL the image agent calls home on. Empty uses the public URL."},
 	{Key: "imaging.agent_interval", Default: "300", Field: "AgentInterval", Env: "PROV_AGENT_INTERVAL", Group: GroupImaging,
 		Label: "Agent check-in interval", Kind: KindInt, Unit: "seconds", Min: "30", Max: "86400",
 		Help: "How often an imaged host's agent reports and asks for work."},
@@ -324,9 +320,6 @@ func (d SettingDef) Parse(text string) (any, error) {
 	text = strings.TrimSpace(text)
 	if d.Trim != "" {
 		text = strings.Trim(text, d.Trim)
-	}
-	if d.TrimRight != "" {
-		text = strings.TrimRight(text, d.TrimRight)
 	}
 	switch d.Kind {
 	case KindDuration:

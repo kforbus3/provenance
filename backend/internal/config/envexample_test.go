@@ -64,3 +64,28 @@ func TestAdminGuideListsEverySetting(t *testing.T) {
 		}
 	}
 }
+
+// A Settings value must reach only the backend. One that compose also hands to
+// another container (PROV_CONTROL_URL fed the image builder) would split in two
+// the first time someone changed it in Settings: the backend would use the new
+// value and the sidecar the old one.
+func TestSettingsVariablesReachOnlyTheBackend(t *testing.T) {
+	var compose strings.Builder
+	for _, p := range []string{
+		"../../../deploy/compose/docker-compose.yml",
+		"../../../deploy/compose/docker-compose.jumphost.yml",
+		"../../../deploy/compose/docker-compose.ha.yml",
+	} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		compose.Write(b)
+	}
+	text := compose.String()
+	for _, d := range SettingDefs {
+		if n := strings.Count(text, "${"+d.Env+":-") + strings.Count(text, "${"+d.Env+"}"); n > 1 {
+			t.Errorf("%s is passed to %d places in compose; a Settings value may reach only the backend", d.Env, n)
+		}
+	}
+}

@@ -168,10 +168,6 @@ func TestParseEnforcesBounds(t *testing.T) {
 		t.Errorf("max upload is an int64: %T %v %v", v, v, err)
 	}
 
-	cu, _ := SettingDefByKey("imaging.control_url")
-	if v, _ := cu.Parse("https://prov.example.test/"); v != "https://prov.example.test" {
-		t.Errorf("control URL keeps Load's trailing-slash trim, got %v", v)
-	}
 }
 
 func TestFormatRoundTrips(t *testing.T) {
