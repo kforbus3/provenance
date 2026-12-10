@@ -399,7 +399,7 @@ func (h *Handler) setSAMLLogoutCookies(w http.ResponseWriter, nameID, sessionInd
 	if nameID == "" {
 		return
 	}
-	exp := time.Now().Add(h.svc.cfg.RefreshTokenTTL)
+	exp := time.Now().Add(h.svc.cfg.Live().RefreshTokenTTL)
 	for _, ck := range []struct{ name, val string }{
 		{"saml_nameid", nameID},
 		{"saml_sessidx", sessionIndex},

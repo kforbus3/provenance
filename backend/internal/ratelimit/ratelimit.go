@@ -35,23 +35,34 @@ func New(perMinute, burst int) *Limiter {
 		rate:    float64(perMinute) / 60.0,
 		burst:   float64(burst),
 	}
-	if perMinute > 0 {
-		go l.cleanupLoop()
-	}
+	go l.cleanupLoop()
 	return l
 }
 
+// SetLimits changes the rate and burst of a running limiter (Settings). Buckets
+// already full beyond the new burst are trimmed on their next request.
+func (l *Limiter) SetLimits(perMinute, burst int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rate = float64(perMinute) / 60.0
+	l.burst = float64(burst)
+}
+
 // Enabled reports whether the limiter actually enforces a limit.
-func (l *Limiter) Enabled() bool { return l.rate > 0 }
+func (l *Limiter) Enabled() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rate > 0
+}
 
 // Allow reports whether a request for key may proceed, consuming one token.
 func (l *Limiter) Allow(key string) bool {
-	if l.rate <= 0 {
-		return true
-	}
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.rate <= 0 {
+		return true
+	}
 	b, ok := l.buckets[key]
 	if !ok {
 		l.buckets[key] = &bucket{tokens: l.burst - 1, last: now}

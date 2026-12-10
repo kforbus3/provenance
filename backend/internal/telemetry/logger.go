@@ -7,20 +7,30 @@ import (
 	"strings"
 )
 
-// NewLogger builds a slog.Logger from level and format settings.
-func NewLogger(level, format string) *slog.Logger {
-	var lvl slog.Level
-	switch strings.ToLower(level) {
+// level is shared by every logger NewLogger builds, so SetLevel changes the
+// level of a running process (Settings → Maintenance → Log level).
+var level slog.LevelVar
+
+func parseLevel(s string) slog.Level {
+	switch strings.ToLower(s) {
 	case "debug":
-		lvl = slog.LevelDebug
+		return slog.LevelDebug
 	case "warn":
-		lvl = slog.LevelWarn
+		return slog.LevelWarn
 	case "error":
-		lvl = slog.LevelError
+		return slog.LevelError
 	default:
-		lvl = slog.LevelInfo
+		return slog.LevelInfo
 	}
-	opts := &slog.HandlerOptions{Level: lvl}
+}
+
+// SetLevel changes the level of every logger NewLogger has built.
+func SetLevel(s string) { level.Set(parseLevel(s)) }
+
+// NewLogger builds a slog.Logger from level and format settings.
+func NewLogger(lvl, format string) *slog.Logger {
+	level.Set(parseLevel(lvl))
+	opts := &slog.HandlerOptions{Level: &level}
 	var h slog.Handler
 	if strings.ToLower(format) == "text" {
 		h = slog.NewTextHandler(os.Stdout, opts)

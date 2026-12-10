@@ -195,7 +195,13 @@ type Service struct {
 	client *Client
 	log    *slog.Logger
 	months int // how many recent releases to fetch on an online update
+	// source, when set, supplies the API URL and month count at each update, so a
+	// change saved in Settings is used without a restart.
+	source func() (apiURL string, months int)
 }
+
+// SetSource makes each online update read the API URL and month count from f.
+func (s *Service) SetSource(f func() (apiURL string, months int)) { s.source = f }
 
 func New(st *store.Store, apiURL string, months int, log *slog.Logger) *Service {
 	if months <= 0 {
@@ -207,16 +213,24 @@ func New(st *store.Store, apiURL string, months int, log *slog.Logger) *Service 
 // UpdateOnline fetches the most recent `months` CVRF releases and upserts their
 // KB→CVE mappings. Returns the number of entries stored.
 func (s *Service) UpdateOnline(ctx context.Context) (int, error) {
-	releases, err := s.client.Releases(ctx)
+	client, months := s.client, s.months
+	if s.source != nil {
+		u, m := s.source()
+		client = NewClient(u)
+		if m > 0 {
+			months = m
+		}
+	}
+	releases, err := client.Releases(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if len(releases) > s.months {
-		releases = releases[:s.months]
+	if len(releases) > months {
+		releases = releases[:months]
 	}
 	var all []models.MSRCEntry
 	for _, rel := range releases {
-		data, err := s.client.CVRF(ctx, rel)
+		data, err := client.CVRF(ctx, rel)
 		if err != nil {
 			s.log.Warn("msrc: fetch release", "release", rel, "err", err)
 			continue

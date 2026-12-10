@@ -84,7 +84,7 @@ func (b bundleSource) Settings() []appsupport.Setting {
 		{Name: "version", Value: b.s.Version},
 		{Name: "multi-tenancy", Value: fmt.Sprint(c.MultiTenancy)},
 		{Name: "FIPS mode", Value: fmt.Sprint(c.FIPSMode)},
-		{Name: "monitor concurrency", Value: fmt.Sprint(c.MonitorConcurrency)},
+		{Name: "monitor concurrency", Value: fmt.Sprint(c.Live().MonitorConcurrency)},
 		{Name: "updater URL", Value: c.UpdaterURL},
 		{Name: "updater token", Value: set(c.UpdaterToken)},
 		{Name: "audit HMAC key", Value: set(string(c.AuditHMACKey))},

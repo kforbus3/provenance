@@ -110,6 +110,8 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"LatestNetScansForAssistant", func() error { _, err := s.LatestNetScansForAssistant(ctx, id, false); return err }},
 		{"LatestVulnCVEsForHost", func() error { _, _, err := s.LatestVulnCVEsForHost(ctx, id); return err }},
 		{"ListAlertStates", func() error { _, err := s.ListAlertStates(ctx); return err }},
+		{"RuntimeSettings", func() error { _, err := s.RuntimeSettings(ctx); return err }},
+		{"ListSettings", func() error { _, err := s.ListSettings(ctx); return err }},
 		{"DeleteAlertState", func() error { return s.DeleteAlertState(ctx, "disk:"+id.String()) }},
 		{"MarkInventoryStale", func() error { _ = s.MarkInventoryStale(ctx, id); return nil }},
 		{"AptSourcesInUse", func() error { _, err := s.AptSourcesInUse(ctx); return err }},

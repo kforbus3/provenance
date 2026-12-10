@@ -16,7 +16,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +53,7 @@ func New(st *store.Store, cfg *config.Config, log *slog.Logger, gw *sshgw.Gatewa
 	return &Service{
 		store: st, cfg: cfg, log: log, gw: gw, issuer: issuer, nfy: nfy,
 		sc: &sidecar{url: strings.TrimRight(cfg.NetScanURL, "/"), token: cfg.NetScanToken,
-			client: &http.Client{Timeout: cfg.NetScanTimeout}},
+			timeout: func() time.Duration { return cfg.Live().NetScanTimeout }},
 		resolve: resolveIP,
 	}
 }
@@ -162,7 +161,7 @@ func (s *Service) jumpAddrs(ctx context.Context) map[string]bool {
 }
 
 func (s *Service) isJumpHost(ctx context.Context, h *models.Host, jump map[string]bool) bool {
-	if s.cfg.NetScanIncludeJumpHost {
+	if s.cfg.Live().NetScanIncludeJumpHost {
 		return false
 	}
 	for _, a := range []string{h.Address, h.WGAddress, h.Hostname} {
@@ -317,7 +316,7 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 			Listeners: listeners}, label, r.t.Path)
 		return
 	}
-	sctx, cancel := context.WithTimeout(ctx, s.cfg.NetScanTimeout+time.Minute)
+	sctx, cancel := context.WithTimeout(ctx, s.cfg.Live().NetScanTimeout+time.Minute)
 	defer cancel()
 	req := scanRequest{Target: r.t.Addr, TCPPorts: "full", UDP: true, AliveProbePorts: probe}
 	// An enrolled host is a server that can take a brisker rate; at the sidecar's
@@ -327,7 +326,7 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 	// points, whose management plane (web UI, SSH) runs on a small CPU that 300
 	// requests a second can stall.
 	if h != nil && h.Enrolled {
-		req.NucleiRate = s.cfg.NetScanHostRate
+		req.NucleiRate = s.cfg.Live().NetScanHostRate
 	}
 	res, err := s.sc.scan(sctx, req)
 	if err != nil {
@@ -505,7 +504,7 @@ func (s *Service) windowsListeners(ctx context.Context, h *models.Host) ([]model
 		return nil, fmt.Errorf("host has no address")
 	}
 	dial := func(_, addr string) (net.Conn, error) { return jump.DialContext(ctx, "tcp", addr) }
-	stdout, stderr, code, err := winrm.RunScript(ctx, dial, cands[0], user, pass, s.cfg.RDPWinRMPorts,
+	stdout, stderr, code, err := winrm.RunScript(ctx, dial, cands[0], user, pass, s.cfg.Live().RDPWinRMPorts,
 		windowsListenerScript, 2*time.Minute)
 	if err != nil {
 		return nil, err
@@ -594,7 +593,7 @@ func (s *Service) StartRange(bg context.Context, rng *models.NetScanRange, by *u
 
 func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.NetScanRange, by *uuid.UUID,
 	requester string, scheduled bool) error {
-	dctx, cancel := context.WithTimeout(ctx, s.cfg.NetScanTimeout+time.Minute)
+	dctx, cancel := context.WithTimeout(ctx, s.cfg.Live().NetScanTimeout+time.Minute)
 	addrs, err := s.sc.discover(dctx, rng.CIDR)
 	cancel()
 	if err != nil {
@@ -611,7 +610,7 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 	sem := make(chan struct{}, rangeConcurrency)
 	var wg sync.WaitGroup
 	for _, a := range addrs {
-		if jump[a] && !s.cfg.NetScanIncludeJumpHost {
+		if jump[a] && !s.cfg.Live().NetScanIncludeJumpHost {
 			continue
 		}
 		var hid *uuid.UUID

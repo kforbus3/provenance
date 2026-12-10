@@ -73,8 +73,8 @@ func New(st *store.Store, cfg *config.Config, log *slog.Logger, gw *sshgw.Gatewa
 // AgentInterval is how often a machine's agent checks in. Sent back in every
 // reply, so changing it re-paces the whole fleet without touching a machine.
 func (s *Service) AgentInterval() time.Duration {
-	if s.cfg.AgentInterval > 0 {
-		return time.Duration(s.cfg.AgentInterval) * time.Second
+	if s.cfg.Live().AgentInterval > 0 {
+		return time.Duration(s.cfg.Live().AgentInterval) * time.Second
 	}
 	return 5 * time.Minute
 }

@@ -8,8 +8,8 @@ users, roles, groups, hosts, settings, and day-to-day operations.
 Provenance runs entirely in Docker. From the repository root:
 
 ```sh
-make env      # create .env from .env.example
-# edit .env: set strong secrets for production (see below)
+make env      # create .env from .env.example, with every secret generated
+# edit .env: set PROV_PUBLIC_URL (and PROV_ENV=production for a real deployment)
 make up       # build & start the full stack (+ local test fabric)
 make ps       # confirm services are healthy
 make logs     # tail logs
@@ -28,8 +28,11 @@ curl -s http://localhost:8080/ready    # {"status":"ready"} once the DB is up
 
 ### Production secrets
 
-Set these in `.env` (generate with `openssl rand -hex 32`). In `production`
-(`PROV_ENV=production`) the backend refuses to start without them:
+`make env` generates every one of these in a new `.env`
+(`deploy/scripts/gen-env.sh`; it never touches an existing file, because
+re-generating a secret an install already uses would lock it out of its own CA
+key, audit chain and backups). To make one by hand: `openssl rand -hex 32`. In
+`production` (`PROV_ENV=production`) the backend refuses to start without them:
 
 | Variable | Requirement |
 |----------|-------------|
@@ -39,7 +42,7 @@ Set these in `.env` (generate with `openssl rand -hex 32`). In `production`
 | `PROV_AUDIT_HMAC_KEY` | ≥ 32 bytes — keys the tamper-evident audit chain |
 | `PROV_RECORDING_KEY` | ≥ 32 bytes — encrypts session recordings at rest. Required unless `PROV_RECORDING_ALLOW_PLAINTEXT=true`; upgrade bundles generate one automatically |
 | `PROV_ANSIBLE_RUNNER_TOKEN` | ≥ 16 bytes — backend ⇄ `ansible-runner` shared secret (**must match** on the sidecar) |
-| `PROV_COOKIE_SECURE` | `true` when served over HTTPS |
+| `PROV_COOKIE_SECURE` | optional: defaults to `true` when `PROV_PUBLIC_URL` is `https://`, `false` otherwise; an explicit `false` with an https URL is refused |
 | `PROV_PUBLIC_URL` | your external base URL (cookies/CORS, **and the `server:` in every generated kubeconfig**) |
 | `PROV_HEADLAMP_KUBECONFIG` | where to write the embedded console's cluster list; unset disables it (default `/headlamp/clusters/kubeconfig`) |
 
@@ -401,7 +404,7 @@ interpreted in the time zone set under **Settings → Time zone** (§9).
 |-----|---------|----------|
 | `password_policy` | min 12, upper/lower/digit/symbol, history 5 | password complexity + reuse |
 | `lockout_policy` | max 5 failed, 15 min lockout | account lockout |
-| `session_policy` | idle 30 min, absolute 12 h | session lifetime |
+| `session_policy` | no allowlist, no session cap | sign-in IP allowlist and concurrent-session cap (session *lengths* are the runtime settings below) |
 | `require_mfa` | `{"enabled": false}` | when on, **all** users must enroll a second factor (Users → *Require MFA for all*) |
 | `branding` | `{"app_name": "Provenance"}` | application name shown on the login screen, top bar, dashboard, and browser tab |
 | `assistant` | `{"enabled": false, "provider": "ollama", "baseUrl": "", "model": "", "numCtx": 0}` | AI assistant — natural-language queries over fleet data + product docs, and (with `Assistant.Act`) actions the user confirms; edit via **Settings → AI assistant**. Off by default. Answering a question sends the data it reads to `baseUrl`, so run the model on your own network; a public URL raises a warning on the settings page. `provider` selects the wire protocol (see below); `apiKey` is sent as a bearer token by the OpenAI provider; `numCtx` applies to Ollama only (0 = 32768, floored at 16384) |
@@ -414,6 +417,108 @@ interpreted in the time zone set under **Settings → Time zone** (§9).
 | `ldap` | disabled | LDAP / Active Directory sign-in — server, bind account, filter, role mapping (§15); bind password encrypted at rest |
 | `audit_forward` | disabled | forward audit events to a syslog or HTTP SIEM endpoint (§16) |
 | `extsecret` | unset | external secrets-manager connection — HashiCorp Vault, OpenBao or AWS Secrets Manager; edit via **Settings → Infrastructure → External secrets manager**. Token and AWS secret key encrypted at rest and never returned to the browser. Layered **over** `PROV_EXTSECRET_*` field by field, so an environment-configured deployment keeps working with no row at all |
+
+### Settings and the environment
+
+Provenance used to take most of its tunables from environment variables. Now
+`.env` holds only what the process needs before it can reach its database — the
+public URL, the master secrets, and how its own containers find each other — and
+the settings below are edited on their **Settings** cards. A change applies at
+once, on every instance (others pick it up within a minute), without a restart.
+
+Each still has its environment variable, so nothing an existing `.env` says is
+lost. The value in effect is:
+
+1. the value saved in Settings, if there is one; otherwise
+2. the environment variable, if it is set; otherwise
+3. the built-in default.
+
+Each field shows which of the three it is (*Set here*, *From PROV_…*, *Default*);
+**Reset** removes the saved value, going back to the variable or the default.
+Secrets (the log collector's passwords) are sealed with `PROV_CA_PASSPHRASE`,
+like the Proxmox token, and are never returned to the browser. Every save is
+checked against its bounds and against related values (the certificate renewal
+window must be shorter than the certificate lifetime) before anything is
+written, and is audited as `settings.runtime` with the old and new values
+(secrets as *set*/*none*).
+
+To move a deployment off its environment variables: **Settings → Maintenance →
+Settings from the environment** lists the settings still coming from `.env`, and
+**Copy environment values into Settings** stores their current values (the server
+copies them; they never pass through the browser). The listed lines can then be
+deleted from `.env` and the backend restarted with nothing changing.
+
+What stays in the environment, on purpose:
+
+- what the process needs before it can read the database (`PROV_DATABASE_URL`,
+  `PROV_HTTP_ADDR`, `PROV_PUBLIC_URL`, `PROV_ENV`);
+- the master secrets, and every URL and token shared with a sidecar container;
+- `PROV_RELEASE_TRUST_KEYS`, which decides what code the server will install;
+- switches that turn a protection off (`PROV_SSH_INSECURE_HOST_KEYS`,
+  `PROV_RECORDING_ALLOW_PLAINTEXT`, `PROV_ALLOW_UNRECORDED_SESSIONS`,
+  `PROV_HOST_SCOPED_ONLY`, `PROV_OVERLAY_PEER_ISOLATION`) and audit-log retention
+  (`PROV_AUDIT_RETENTION`): a stolen administrator session must not be able to
+  flip them.
+
+The rows are stored in the settings table under `runtime:` keys and are left out
+of the raw-settings list and its generic endpoints, which would otherwise skip
+the validation, sealing and audit above. API: `GET`/`PUT /api/v1/settings/runtime`
+(`{"changes": {"<key>": "<value>" | null}}`) and
+`POST /api/v1/settings/runtime/copy-from-environment`, all `System.Configure`.
+
+| Card | Setting | Variable | Default |
+|------|---------|----------|---------|
+| Authentication → Sessions and sign-in limits | Access token lifetime | `PROV_ACCESS_TOKEN_TTL` | `15m` |
+|  | Refresh token lifetime | `PROV_REFRESH_TOKEN_TTL` | `720h` |
+|  | Idle sign-out | `PROV_SESSION_IDLE_TTL` | `30m` |
+|  | Maximum session length | `PROV_SESSION_ABSOLUTE_TTL` | `12h` |
+|  | Requests per minute, per address | `PROV_RATE_LIMIT_PER_MIN` | `600` |
+|  | Request burst, per address | `PROV_RATE_LIMIT_BURST` | `120` |
+|  | Sign-in attempts per minute, per address | `PROV_AUTH_RATE_LIMIT_PER_MIN` | `20` |
+|  | Sign-in burst, per address | `PROV_AUTH_RATE_LIMIT_BURST` | `10` |
+| Authentication → SSH certificates | User certificate lifetime | `PROV_USER_CERT_TTL` | `12h` |
+|  | Renew certificates this early | `PROV_CERT_RENEW_BEFORE` | `3h` |
+|  | Remind to rotate the CA after | `PROV_CA_ROTATE_AFTER` | `8760h` |
+| Integrations → Log collector (Aldgate) | Collector URL | `PROV_ALDGATE_URL` | — |
+|  | Collector user | `PROV_ALDGATE_USER` | `admin` |
+|  | Collector password | `PROV_ALDGATE_PASSWORD` | — (secret) |
+|  | Console viewer user | `PROV_ALDGATE_CONSOLE_VIEWER_USER` | `prov_viewer` |
+|  | Console viewer password | `PROV_ALDGATE_CONSOLE_VIEWER_PASSWORD` | — (secret) |
+|  | Console admin user | `PROV_ALDGATE_CONSOLE_ADMIN_USER` | `prov_admin` |
+|  | Console admin password | `PROV_ALDGATE_CONSOLE_ADMIN_PASSWORD` | — (secret) |
+| Integrations → Microsoft security updates | MSRC API URL | `PROV_MSRC_API_URL` | `https://api.msrc.microsoft.com` |
+|  | Months of updates to load | `PROV_MSRC_MONTHS` | `12` |
+| Infrastructure → Monitoring | Hosts checked at once | `PROV_MONITOR_CONCURRENCY` | `6` |
+|  | Failed checks before offline | `PROV_MONITOR_OFFLINE_CONFIRMATIONS` | `3` |
+|  | Delay between offline re-checks | `PROV_MONITOR_CONFIRM_DELAY` | `10s` |
+|  | Metric history interval | `PROV_METRIC_HISTORY_SAMPLE` | `5m` |
+|  | Keep metric history for | `PROV_METRIC_HISTORY_RETENTION` | `720h` |
+|  | Collect Windows facts over WinRM | `PROV_RDP_COLLECT_FACTS` | `true` |
+|  | WinRM ports | `PROV_RDP_WINRM_PORTS` | `5986,5985` |
+| Infrastructure → Jobs and scans | Vulnerability scan time limit | `PROV_VULN_SCAN_TIMEOUT` | `20m` |
+|  | Playbook run time limit | `PROV_PLAYBOOK_TIMEOUT` | `30m` |
+|  | Network scan time limit | `PROV_NETSCAN_TIMEOUT` | `12h` |
+|  | Network scan rate for managed hosts | `PROV_NETSCAN_HOST_RATE` | `300` |
+|  | Include the jump host in network scans | `PROV_NETSCAN_INCLUDE_JUMPHOST` | `false` |
+|  | SCAP content version | `PROV_SCAP_CONTENT_VERSION` | — |
+|  | Largest file upload | `PROV_MAX_UPLOAD_BYTES` | `5368709120` |
+|  | Check for credentials due rotation every | `PROV_VAULT_ROTATION_CHECK` | `30m` |
+| Infrastructure → Containers and the control plane | Remove replaced image versions after a rollout | `PROV_ROLLOUT_PRUNE_OLD_IMAGES` | `true` |
+|  | Control-plane hosts | `PROV_CONTROL_PLANE_HOSTS` | — |
+| Infrastructure → Imaging agents | Address imaged hosts report to | `PROV_CONTROL_URL` | — |
+|  | Agent check-in interval | `PROV_AGENT_INTERVAL` | `300` |
+|  | Nudge agents when there is work | `PROV_IMAGING_NUDGE` | `true` |
+|  | Image passphrase path | `PROV_IMAGING_SECRET_PREFIX` | `secret/provenance/images` |
+| Maintenance → History retention | Keep activity history for | `PROV_ACTIVITY_RETENTION` | `0s` |
+| Maintenance → Update channel | Update channel URL | `PROV_UPDATE_CHANNEL_URL` | — |
+| Maintenance → Diagnostics | Log level | `PROV_LOG_LEVEL` | `info` |
+
+The scanners keep their own caps, and the settings are bounded to match: the
+vulnerability-scan limit is sent to the grype scanner with each scan, up to its
+`GRYPE_SCAN_TIMEOUT_MAX` (6 h); the network-scan limit is the backend's total
+wait and should stay above the scanner's per-address `NETSCAN_TIMEOUT` (6 h);
+the managed-host scan rate is capped by `NETSCAN_NUCLEI_RATE_MAX` (500); the
+monitor never runs more than 16 checks at once.
 
 ### AI assistant — which server, and which protocol
 

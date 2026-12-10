@@ -43,6 +43,23 @@ func (s *Service) SetLogSource(c *logsbroker.Client) {
 	s.logs = c
 }
 
+// SetLogSourceFunc makes the service ask f for the collector each time, so one
+// configured or changed in Settings is used without a restart. f returns nil when
+// no collector is configured; the same nil-pointer care as SetLogSource applies,
+// which is why logSource converts it.
+func (s *Service) SetLogSourceFunc(f func() *logsbroker.Client) { s.logsFn = f }
+
+// logSource is the collector to read now, or nil when there is none.
+func (s *Service) logSource() logRates {
+	if s.logsFn != nil {
+		if c := s.logsFn(); c != nil {
+			return c
+		}
+		return nil
+	}
+	return s.logs
+}
+
 // logInsights reports hosts whose error-log rate has jumped well above their own
 // recent history.
 //
@@ -53,8 +70,8 @@ func (s *Service) SetLogSource(c *logsbroker.Client) {
 // A collector that is down or empty must not take the dashboard with it -- these
 // insights are an addition to host metrics, not a precondition for them -- so every
 // failure here returns nothing and logs.
-func (s *Service) logInsights(ctx context.Context, hosts []models.Host, isSuperAdmin bool) []Insight {
-	rates, err := s.logs.ErrorRates(ctx, logRecentMinutes, logBaselineHours)
+func (s *Service) logInsights(ctx context.Context, src logRates, hosts []models.Host, isSuperAdmin bool) []Insight {
+	rates, err := src.ErrorRates(ctx, logRecentMinutes, logBaselineHours)
 	if err != nil {
 		if !logsbroker.IsNoData(err) {
 			s.log.Debug("log insights unavailable", "err", err)

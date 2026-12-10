@@ -5,6 +5,55 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Settings instead of environment variables
+
+**`.env` held about 150 variables, and many were tunables an administrator could
+only change by editing a file on the server and restarting.** Now it holds only
+what Provenance needs before it can reach its database, and 44 settings are
+edited in the web interface, applying at once without a restart.
+
+- **Moved to Settings** (each on its card, with its bounds, default and help):
+  - session and token lifetimes, and the API and sign-in rate limits (Authentication);
+  - SSH certificate lifetime, renewal window and the CA rotation reminder (Authentication);
+  - the Aldgate log collector's URL, users and passwords, and the MSRC source (Integrations);
+  - monitoring concurrency, offline confirmation, metric history and WinRM ports (Infrastructure);
+  - vulnerability-scan, playbook and network-scan time limits, the scan rate,
+    the SCAP content pin, the upload limit, the vault rotation check (Infrastructure);
+  - image pruning after rollouts, control-plane hosts, imaging agent settings (Infrastructure);
+  - activity retention, the update channel and the log level (Maintenance).
+- **Nothing an existing `.env` says is lost.** The value in effect is the one saved
+  in Settings, otherwise the environment variable, otherwise the default, and each
+  field says which. **Copy environment values into Settings** (Maintenance) stores
+  what the environment sets, after which those lines can be deleted from `.env`.
+- **Secrets stay secret:** the collector passwords are sealed with
+  `PROV_CA_PASSPHRASE` and never returned. Every save is checked as a whole, bounds
+  and related values together, before anything is written, and is audited as
+  `settings.runtime`. The rows are hidden from the raw-settings list and its
+  generic endpoints.
+- **Kept in the environment, on purpose:** the master secrets, sidecar URLs and
+  tokens, `PROV_RELEASE_TRUST_KEYS`, and the switches that turn a protection off
+  (insecure host keys, unrecorded or plaintext sessions, the shared fleet
+  principal, overlay peer isolation, audit-log retention).
+- **Changes reach what was fixed at startup:** the rate limiters, the MSRC
+  client, image pruning, the insights' log source and metric retention, the
+  scanners' HTTP timeouts and the log level.
+- **The grype scanner no longer cuts a longer limit short.** The backend sends
+  the vulnerability-scan limit in effect with each scan (`X-Scan-Timeout`), up
+  to the scanner's new `GRYPE_SCAN_TIMEOUT_MAX` (6 h). Before, raising
+  `PROV_VULN_SCAN_TIMEOUT` past the scanner's own 20 minutes had no effect.
+
+### Fewer variables to set up a new install
+
+- **`make env` generates every secret** in a new `.env` (`deploy/scripts/gen-env.sh`).
+  It never touches an existing file. After that, `PROV_PUBLIC_URL` is the one
+  line to edit.
+- **`PROV_COOKIE_SECURE` follows the public URL** when unset: https gives secure
+  cookies. The compose file used to pass `false`, so an https install refused to
+  start until it was set by hand.
+- `.env.example` and `.env.production.example` are rewritten around this split.
+
 ## v2.2.15 — 2026-12-09
 
 ### Alerts for disks and containers, sent when something changes

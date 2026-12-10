@@ -28,7 +28,7 @@ const (
 // changing a log is not a thing an audit trail should offer. Retention is the
 // collector's business.
 func Mount(r chi.Router, d *app.Deps) {
-	c := New(d.Cfg.AldgateURL, d.Cfg.AldgateUser, d.Cfg.AldgatePassword)
+	c := New(d.Cfg.Live().AldgateURL, d.Cfg.Live().AldgateUser, d.Cfg.Live().AldgatePassword)
 	h := &handler{d: d, c: c}
 	r.Group(func(pr chi.Router) {
 		pr.Use(d.Auth.RequireAuth)

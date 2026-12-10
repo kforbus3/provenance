@@ -182,7 +182,8 @@ func (s *Service) scanSBOM(ctx context.Context, sbom []byte) ([]models.VulnFindi
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.client.Do(req)
+	req.Header.Set("X-Scan-Timeout", s.scanTimeoutHeader())
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("scanner unreachable: %w", err)
 	}

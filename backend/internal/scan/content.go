@@ -151,7 +151,7 @@ func (s *Service) downloadContent(ctx context.Context) error {
 // resolveReleaseZipURL returns the release zip URL for the configured version, or
 // the latest release if unset.
 func (s *Service) resolveReleaseZipURL(ctx context.Context) (string, error) {
-	ver := strings.TrimPrefix(s.cfg.ScapContentVersion, "v")
+	ver := strings.TrimPrefix(s.cfg.Live().ScapContentVersion, "v")
 	if ver == "" {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet,
 			"https://api.github.com/repos/ComplianceAsCode/content/releases/latest", nil)

@@ -24,17 +24,20 @@ make up          # random admin password, index templates, retention, dashboards
 make health      # nothing is sending yet; this proves it is listening
 ```
 
-**2. Point Provenance at it.** Four values from the collector's `.env` into
-Provenance's, then `make redeploy-single`:
+**2. Point Provenance at it.** In **Settings → Integrations → Log collector
+(Aldgate)**, enter the collector URL (`http://<collector>:9200`), the user
+(`admin`) and the three passwords from the collector's `.env`
+(`ALDGATE_ADMIN_PASSWORD`, `ALDGATE_CONSOLE_VIEWER_PASSWORD`,
+`ALDGATE_CONSOLE_ADMIN_PASSWORD`). They apply at once. The console's own address
+is still an environment value, read by the web container, so add it to
+Provenance's `.env` and run `make redeploy-single`:
 
 ```ini
-PROV_ALDGATE_URL=http://<collector>:9200
-PROV_ALDGATE_USER=admin
-PROV_ALDGATE_PASSWORD=<ALDGATE_ADMIN_PASSWORD>
 ALDGATE_HOST=<collector>:5601
-PROV_ALDGATE_CONSOLE_VIEWER_PASSWORD=<ALDGATE_CONSOLE_VIEWER_PASSWORD>
-PROV_ALDGATE_CONSOLE_ADMIN_PASSWORD=<ALDGATE_CONSOLE_ADMIN_PASSWORD>
 ```
+
+The `PROV_ALDGATE_*` variables below still work in place of the Settings card;
+a value saved in Settings wins.
 
 On the collector, set `ALDGATE_BASEPATH=/aldgate`,
 `ALDGATE_REWRITE_BASEPATH=true`, and — when Provenance is on another machine —

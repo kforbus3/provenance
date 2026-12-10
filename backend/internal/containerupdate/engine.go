@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -127,7 +128,7 @@ type Engine struct {
 	nfy Notifier
 	// pruneOld removes the old image versions a verified rollout leaves on a
 	// host. See prune.go and SetPruneOldImages.
-	pruneOld bool
+	pruneOld atomic.Bool
 }
 
 // Notifier is the part of the notification service this engine uses. An
@@ -798,7 +799,7 @@ func (e *Engine) applyAll(ctx context.Context, r store.UpdateRollout, images []s
 	// After verified is recorded, so nothing here can change the host's outcome;
 	// and only for what actually landed, so a host that skipped an image keeps
 	// every version of it.
-	if e.pruneOld {
+	if e.pruneOld.Load() {
 		e.pruneOldImages(ctx, r, hostID, landed)
 	}
 	// The cached registry answers now describe what this host was running BEFORE

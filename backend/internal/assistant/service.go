@@ -40,8 +40,9 @@ const (
 type Service struct {
 	store           *store.Store
 	log             *slog.Logger
-	insights        *insights.Service  // grounds the prov_insights tool (what's-wrong / capacity)
-	metricRetention time.Duration      // caps the host_metric_history window (0 = history disabled)
+	insights        *insights.Service // grounds the prov_insights tool (what's-wrong / capacity)
+	metricRetention time.Duration     // caps the host_metric_history window (0 = history disabled)
+	retentionFn     func() time.Duration
 	actions         *aiaction.Registry // proposes guarded actions (propose_* tools); nil disables them
 	// findings reads a compliance scan's failed rules. Injected because the parsed
 	// rules live in the scan report on disk, not in the database — nil just makes
@@ -1681,7 +1682,8 @@ func (s *Service) runSearchCommands(ctx context.Context, raw json.RawMessage, wh
 // returns the structured series for the UI chart (nil when empty/denied) plus the
 // payload fed to the model.
 func (s *Service) runMetricHistory(ctx context.Context, raw json.RawMessage, who Caller) (*MetricHistory, any) {
-	if s.metricRetention <= 0 {
+	retention := s.retention()
+	if retention <= 0 {
 		return nil, map[string]any{"error": "metric history is not enabled on this server"}
 	}
 	var a metricHistoryArgs
@@ -1704,8 +1706,8 @@ func (s *Service) runMetricHistory(ctx context.Context, raw json.RawMessage, who
 	if a.Hours <= 0 {
 		window = 48 * time.Hour
 	}
-	if window > s.metricRetention {
-		window = s.metricRetention
+	if window > retention {
+		window = retention
 	}
 	if window < time.Hour {
 		window = time.Hour
@@ -2238,4 +2240,15 @@ func openAIContextWarning(model string, served, configured, floor int) string {
 			model, served, configured)
 	}
 	return ""
+}
+
+// SetMetricRetentionFunc makes the assistant read the metric-history retention
+// from f each time, so a retention changed in Settings applies without a restart.
+func (s *Service) SetMetricRetentionFunc(f func() time.Duration) { s.retentionFn = f }
+
+func (s *Service) retention() time.Duration {
+	if s.retentionFn != nil {
+		return s.retentionFn()
+	}
+	return s.metricRetention
 }

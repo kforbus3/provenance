@@ -575,7 +575,8 @@ Runs go through the jump host over certificate auth (the same path as scans) and
 sudo, so your plays should target **`hosts: all`** — Provenance supplies the inventory and limits it
 to the hosts/group you selected. The default new-playbook template is already set up this way.
 
-A run is bounded end to end by `PROV_PLAYBOOK_TIMEOUT` (default **30m**). The run is
+A run is bounded end to end by the playbook time limit (Settings → Infrastructure → Jobs and
+scans, or `PROV_PLAYBOOK_TIMEOUT`; default **30m**, a change applies to the next run). The run is
 **sequential across its inventory**, and every host that takes a new kernel adds a reboot and a
 `wait_for_connection` on top of its own upgrade — so the budget scales with host **count**, not
 with per-host work. A fleet-wide `apt dist-upgrade` outgrows 30m well before any individual host
@@ -842,7 +843,7 @@ builds+tags the images, `docker save`s them, and signs the manifest). Verify any
 `provctl release verify --bundle <file> --keys <pubkey>`.
 
 **Check for updates (pull).** Instead of uploading, you can point Provenance at a signed release
-channel: set **`PROV_UPDATE_CHANNEL_URL`** to a hosted `channel.json`, and the Updates panel
+channel: set **Settings → Maintenance → Update channel** (or `PROV_UPDATE_CHANNEL_URL`) to a hosted `channel.json`, and the Updates panel
 gains a **Check for updates** button that downloads + installs straight into the same verified
 pipeline. Publish the channel with `provctl release channel --key <priv> --base-url
 <https://your-host/> <bundle.provup>…` — it reads each bundle's manifest and writes a signed

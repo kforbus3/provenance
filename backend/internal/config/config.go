@@ -24,6 +24,10 @@ import (
 
 // Config is the fully-resolved application configuration.
 type Config struct {
+	// live holds the tunables in effect, environment values overlaid by what
+	// was saved in Settings. Read them through Live(). See tunables.go.
+	live *liveTunables
+
 	// Server
 	HTTPAddr  string // e.g. ":8080"
 	PublicURL string // external base URL, used for cookies/WebAuthn
@@ -525,6 +529,9 @@ func Load() (*Config, error) {
 	warnDeprecated()
 
 	c := &Config{
+		// Created here, before anything can read it, so applying stored settings
+		// later only ever swaps an atomic pointer (see ApplyStored).
+		live:                         &liveTunables{},
 		HTTPAddr:                     env("PROV_HTTP_ADDR", ":8080"),
 		PublicURL:                    env("PROV_PUBLIC_URL", "https://localhost:8443"),
 		AldgateURL:                   env("PROV_ALDGATE_URL", ""),
@@ -549,7 +556,6 @@ func Load() (*Config, error) {
 		SessionIdleTTL:               envDuration("PROV_SESSION_IDLE_TTL", 30*time.Minute),
 		SessionAbsoluteTTL:           envDuration("PROV_SESSION_ABSOLUTE_TTL", 12*time.Hour),
 		CookieDomain:                 env("PROV_COOKIE_DOMAIN", ""),
-		CookieSecure:                 envBool("PROV_COOKIE_SECURE", true),
 		RateLimitPerMin:              envInt("PROV_RATE_LIMIT_PER_MIN", 600),
 		RateLimitBurst:               envInt("PROV_RATE_LIMIT_BURST", 120),
 		AuthRateLimitPerMin:          envInt("PROV_AUTH_RATE_LIMIT_PER_MIN", 20),
@@ -692,6 +698,10 @@ func Load() (*Config, error) {
 	c.ExtSecretAWSEndpoint = env("PROV_EXTSECRET_AWS_ENDPOINT", "")
 
 	// WebAuthn: derive sensible localhost defaults from the public URL.
+	// Secure cookies follow the public URL unless set: a deployment served over
+	// https gets them without being told, and one on plain http (a private LAN
+	// address) is not locked out by cookies its browser will never send back.
+	c.CookieSecure = envBool("PROV_COOKIE_SECURE", strings.HasPrefix(strings.ToLower(c.PublicURL), "https://"))
 	c.WebAuthnRPID = env("PROV_WEBAUTHN_RPID", hostOnly(c.PublicURL))
 	c.WebAuthnRPName = env("PROV_WEBAUTHN_RP_NAME", "Provenance")
 	if origins := env("PROV_WEBAUTHN_ORIGINS", ""); origins != "" {

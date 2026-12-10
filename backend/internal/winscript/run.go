@@ -198,7 +198,7 @@ func (s *Service) runOne(ctx context.Context, vaultKey []byte, content string, h
 	}
 
 	dial := func(_ /*network*/, addr string) (net.Conn, error) { return jump.DialContext(ctx, "tcp", addr) }
-	stdout, stderr, code, err := winrm.RunScript(ctx, dial, firstWinAddr(h), user, pass, s.cfg.RDPWinRMPorts, content, perHost)
+	stdout, stderr, code, err := winrm.RunScript(ctx, dial, firstWinAddr(h), user, pass, s.cfg.Live().RDPWinRMPorts, content, perHost)
 	if err != nil {
 		return "winrm error: " + err.Error(), -1, true
 	}

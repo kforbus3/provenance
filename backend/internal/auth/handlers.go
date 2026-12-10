@@ -440,7 +440,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 			"imaging": h.svc.cfg.BuilderRunnerURL != "",
 			// The Logs page searches an Aldgate collector. config.go already says
 			// "Empty disables the Logs page"; this is what makes that true in the UI.
-			"logs": h.svc.cfg.AldgateURL != "",
+			"logs": h.svc.cfg.Live().AldgateURL != "",
 		},
 	})
 }
@@ -587,20 +587,20 @@ func (h *Handler) setAuthCookies(w http.ResponseWriter, t *Tokens) {
 	http.SetCookie(w, &http.Cookie{
 		Name: RefreshCookie, Value: t.Refresh, Path: "/api/v1/auth", Domain: domain,
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
-		Expires: time.Now().Add(h.svc.cfg.RefreshTokenTTL),
+		Expires: time.Now().Add(h.svc.cfg.Live().RefreshTokenTTL),
 	})
 	//nolint:gosec // Secure is deployment-controlled (cfg.CookieSecure); disabled only for local HTTP dev. HttpOnly+SameSiteStrict are set.
 	http.SetCookie(w, &http.Cookie{
 		Name: "prov_sid", Value: t.Session.ID.String(), Path: "/api/v1/auth", Domain: domain,
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
-		Expires: time.Now().Add(h.svc.cfg.RefreshTokenTTL),
+		Expires: time.Now().Add(h.svc.cfg.Live().RefreshTokenTTL),
 	})
 	// CSRF cookie is readable by JS (double-submit), so HttpOnly is false.
 	//nolint:gosec // CSRF double-submit token is intentionally JS-readable (HttpOnly=false); Secure+SameSiteStrict still enforced.
 	http.SetCookie(w, &http.Cookie{
 		Name: CSRFCookie, Value: t.CSRF, Path: "/", Domain: domain,
 		HttpOnly: false, Secure: secure, SameSite: http.SameSiteStrictMode,
-		Expires: time.Now().Add(h.svc.cfg.RefreshTokenTTL),
+		Expires: time.Now().Add(h.svc.cfg.Live().RefreshTokenTTL),
 	})
 }
 

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,11 +118,26 @@ type Service struct {
 }
 
 func New(st *store.Store, cfg *config.Config, log *slog.Logger, gw *sshgw.Gateway, issuer *identity.Issuer, nfy *notify.Service) *Service {
-	// The client timeout must cover a per-host request that queues behind other
-	// hosts at the shared grype-scanner during a fleet-wide scan (configurable via
-	// PROV_VULN_SCAN_TIMEOUT). The per-scan context in Run uses the same bound.
-	return &Service{store: st, cfg: cfg, log: log, gw: gw, issuer: issuer, nfy: nfy,
-		client: &http.Client{Timeout: cfg.VulnScanTimeout}}
+	return &Service{store: st, cfg: cfg, log: log, gw: gw, issuer: issuer, nfy: nfy}
+}
+
+// scanTimeoutHeader is the limit the scanner applies to this scan: the one in
+// effect here, so a limit raised in Settings is not cut short by the scanner's
+// own default (GRYPE_SCAN_TIMEOUT). The scanner caps it at GRYPE_SCAN_TIMEOUT_MAX.
+func (s *Service) scanTimeoutHeader() string {
+	return strconv.Itoa(int(s.cfg.Live().VulnScanTimeout / time.Second))
+}
+
+// httpClient is the client for one sidecar request. Its timeout must cover a
+// per-host request that queues behind other hosts at the shared grype-scanner
+// during a fleet-wide scan (Settings → Infrastructure, or PROV_VULN_SCAN_TIMEOUT);
+// the per-scan context in Run uses the same bound. Built per request so a limit
+// changed in Settings applies to the next scan. A client set by a test wins.
+func (s *Service) httpClient() *http.Client {
+	if s.client != nil {
+		return s.client
+	}
+	return &http.Client{Timeout: s.cfg.Live().VulnScanTimeout}
 }
 
 // Run performs a scan in the background: collect package DBs over SSH, hand them
@@ -130,7 +146,7 @@ func (s *Service) Run(parent context.Context, scanID uuid.UUID, h *models.Host) 
 	// Cover SSH collection plus the (possibly queued) grype-scanner request. A small
 	// margin over the HTTP client timeout so the client timeout surfaces first with a
 	// clearer "scanner unreachable" message rather than a bare context cancellation.
-	ctx, cancel := context.WithTimeout(parent, s.cfg.VulnScanTimeout+2*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, s.cfg.Live().VulnScanTimeout+2*time.Minute)
 	defer cancel()
 	fail := func(msg string) {
 		s.log.Warn("vuln scan failed", "host", h.Hostname, "err", msg)
@@ -300,7 +316,7 @@ func (s *Service) collectWindows(ctx context.Context, scanID uuid.UUID, h *model
 	}
 	dial := func(_ /*network*/, addr string) (net.Conn, error) { return jump.DialContext(ctx, "tcp", addr) }
 
-	updates, err := winrm.CollectUpdates(ctx, dial, cands[0], user, pass, s.cfg.RDPWinRMPorts, 5*time.Minute)
+	updates, err := winrm.CollectUpdates(ctx, dial, cands[0], user, pass, s.cfg.Live().RDPWinRMPorts, 5*time.Minute)
 	if err != nil {
 		return nil, "", err
 	}
@@ -396,7 +412,7 @@ func (s *Service) collectWindows(ctx context.Context, scanID uuid.UUID, h *model
 	// Third-party (non-Microsoft) app CVEs: inventory installed software over the
 	// same WinRM connection, persist it, map the curated apps to CPEs, and scan the
 	// resulting SBOM with grype (NVD). Additive to the MSRC findings; best-effort.
-	if sw, serr := winrm.CollectSoftware(ctx, dial, cands[0], user, pass, s.cfg.RDPWinRMPorts, 3*time.Minute); serr == nil {
+	if sw, serr := winrm.CollectSoftware(ctx, dial, cands[0], user, pass, s.cfg.Live().RDPWinRMPorts, 3*time.Minute); serr == nil {
 		items := make([]models.WindowsSoftware, 0, len(sw))
 		for _, x := range sw {
 			items = append(items, models.WindowsSoftware{Name: x.Name, Version: x.Version, Publisher: x.Publisher})
@@ -496,7 +512,8 @@ func (s *Service) scanSidecar(ctx context.Context, tarball []byte) (*sidecarResu
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/gzip")
-	resp, err := s.client.Do(req)
+	req.Header.Set("X-Scan-Timeout", s.scanTimeoutHeader())
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("scanner unreachable: %w", err)
 	}
@@ -540,7 +557,7 @@ func (s *Service) url(p string) string { return strings.TrimRight(s.cfg.GrypeSca
 // DBStatus returns the scanner's vulnerability-DB status text.
 func (s *Service) DBStatus(ctx context.Context) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.url("/db/status"), nil)
-	resp, err := s.client.Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
 		return "", err
 	}

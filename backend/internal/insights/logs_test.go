@@ -89,7 +89,7 @@ func TestLogInsightsMatchHostsAndRespectAccess(t *testing.T) {
 		rate("coreswitch", 300, 200), // a sender with no host record
 	}}
 
-	got := svc.logInsights(context.Background(), hosts, true)
+	got := svc.logInsights(context.Background(), svc.logs, hosts, true)
 	if len(got) != 2 {
 		t.Fatalf("super admin got %d insights, want 2: %+v", len(got), got)
 	}
@@ -106,7 +106,7 @@ func TestLogInsightsMatchHostsAndRespectAccess(t *testing.T) {
 	// A non-super-admin sees only senders that map to a host they can access: an
 	// unmatched sender has no host record to check access against, so reporting it
 	// would hand out the name of a device the user may have no business seeing.
-	got = svc.logInsights(context.Background(), hosts, false)
+	got = svc.logInsights(context.Background(), svc.logs, hosts, false)
 	if len(got) != 1 || got[0].HostID != id.String() {
 		t.Fatalf("scoped user got %+v, want only the host they can access", got)
 	}
@@ -119,7 +119,7 @@ func TestLogInsightsSkipMaintenance(t *testing.T) {
 	svc := &Service{log: slog.New(slog.DiscardHandler)}
 	svc.logs = &fakeRates{rates: []logsbroker.HostErrorRate{rate("hypervisor", 120, 167)}}
 	hosts := []models.Host{{ID: uuid.New(), Hostname: "hypervisor", MaintenanceUntil: &until}}
-	if got := svc.logInsights(context.Background(), hosts, true); len(got) != 0 {
+	if got := svc.logInsights(context.Background(), svc.logs, hosts, true); len(got) != 0 {
 		t.Fatalf("host in maintenance produced %+v", got)
 	}
 }
@@ -128,7 +128,7 @@ func TestLogInsightsSkipMaintenance(t *testing.T) {
 func TestLogInsightsSurviveACollectorFailure(t *testing.T) {
 	svc := &Service{log: slog.New(slog.DiscardHandler)}
 	svc.logs = &fakeRates{err: errors.New("dial tcp: connection refused")}
-	if got := svc.logInsights(context.Background(), nil, true); len(got) != 0 {
+	if got := svc.logInsights(context.Background(), svc.logs, nil, true); len(got) != 0 {
 		t.Fatalf("expected no insights, got %+v", got)
 	}
 }

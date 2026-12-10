@@ -86,6 +86,12 @@ openssl rand -hex 32   # PROV_RECORDING_KEY          (optional: encrypts session
 > are also set (see the table below). Set all of them before the first production
 > start.
 
+> Many rows below (session lengths, time limits, monitoring, retention) are **Settings values** now (Settings → Authentication,
+> Infrastructure, Maintenance; the [admin guide](./admin-guide.md#settings-and-the-environment)
+> lists each with its card). Their variables still work as starting values, and
+> a value saved in Settings wins. `make env` generates every secret.
+
+
 Key variables (full list in `.env.example`):
 
 | Variable | Purpose |
@@ -99,7 +105,7 @@ Key variables (full list in `.env.example`):
 | `PROV_ANSIBLE_RUNNER_TOKEN` | **Required in production** (≥16 bytes). Shared secret the backend presents to the `ansible-runner` sidecar; the sidecar rejects unauthenticated calls. **Must match on both** the backend and the `ansible-runner` container. Generate with `openssl rand -hex 32`; the backend **fails closed at boot** if unset in production |
 | `PROV_RECORDING_KEY` | *(optional, ≥32 bytes)* AES-256-GCM at-rest encryption of session recordings — **both** SSH (asciicast) **and** RDP/Guacamole streams. The backend **warns if unset** and stores recordings in plaintext. Generate with `openssl rand -hex 32`. Enabling it later encrypts only new recordings; existing plaintext recordings still play. Losing the key makes encrypted recordings unrecoverable — keep it off-host with the other secrets |
 | `POSTGRES_PASSWORD` | Database password |
-| `PROV_COOKIE_SECURE` | `true` whenever served over HTTPS |
+| `PROV_COOKIE_SECURE` | Defaults to `true` when `PROV_PUBLIC_URL` is https, `false` otherwise |
 | `PROV_SESSION_IDLE_TTL` / `_ABSOLUTE_TTL` | Session inactivity / hard-cap lifetimes |
 | `PROV_REFRESH_TOKEN_TTL` | Refresh-cookie lifetime (shorten for internet exposure) |
 | `PROV_USER_CERT_TTL` | Ephemeral user-cert lifetime (default 12h, auto-renewed) |

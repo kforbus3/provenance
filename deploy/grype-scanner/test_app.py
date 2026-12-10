@@ -319,3 +319,23 @@ def test_every_grype_run_carries_the_memory_limit(monkeypatch, tmp_path):
     asyncio.run(appmod._run_grype(["grype", "dir:/x", "-o", "json"], 10))
     assert seen["env"]["GOMEMLIMIT"] == "1300MiB"
     assert seen["env"]["GRYPE_DB_AUTO_UPDATE"] == "false"
+
+
+class _Req:
+    def __init__(self, headers):
+        self.headers = headers
+
+
+def test_scan_timeout_follows_the_request_within_bounds():
+    """The backend sends the limit set in Settings; the scanner honours it, so
+    raising it in Settings needs no change here, but never past its own ceiling."""
+    assert appmod._scan_timeout(_Req({})) == appmod.SCAN_TIMEOUT
+    assert appmod._scan_timeout(_Req({"x-scan-timeout": "3600"})) == 3600
+    assert appmod._scan_timeout(_Req({"x-scan-timeout": "5"})) == 60
+    assert appmod._scan_timeout(_Req({"x-scan-timeout": str(10**9)})) == appmod.SCAN_TIMEOUT_MAX
+    assert appmod._scan_timeout(_Req({"x-scan-timeout": "soon"})) == appmod.SCAN_TIMEOUT
+
+
+def test_stale_sweep_outlasts_the_longest_allowed_scan():
+    """A scan may run for SCAN_TIMEOUT_MAX; the sweep must not remove it first."""
+    assert appmod.STALE_TMP_AGE > appmod.SCAN_TIMEOUT_MAX

@@ -123,9 +123,12 @@ func (s *Store) ScriptTimeout(ctx context.Context) time.Duration {
 	return time.Duration(m) * time.Minute
 }
 
-// ListSettings returns every setting keyed by name.
+// ListSettings returns every setting keyed by name, except the tunables.
 func (s *Store) ListSettings(ctx context.Context) (map[string]json.RawMessage, error) {
-	rows, err := s.pool.Query(ctx, `SELECT key, value FROM settings ORDER BY key`)
+	// The tunables (RuntimeSettingPrefix) are left out: they have their own
+	// endpoint, which validates them and never returns a secret, sealed or not.
+	rows, err := s.pool.Query(ctx,
+		`SELECT key, value FROM settings WHERE NOT starts_with(key, $1) ORDER BY key`, RuntimeSettingPrefix)
 	if err != nil {
 		return nil, err
 	}

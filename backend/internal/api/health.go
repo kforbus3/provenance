@@ -45,7 +45,7 @@ func (s *Server) handleSystemHealth(w http.ResponseWriter, r *http.Request) {
 	} else if created, err := s.Store.ActiveCACreatedAt(ctx, "user"); err == nil {
 		days := int(time.Since(created).Hours() / 24)
 		st := "ok"
-		if s.Cfg.CARotateAfter > 0 && time.Since(created) >= s.Cfg.CARotateAfter {
+		if s.Cfg.Live().CARotateAfter > 0 && time.Since(created) >= s.Cfg.Live().CARotateAfter {
 			st = "warn"
 		}
 		add("Certificate authority", st, fmt.Sprintf("active CA loaded (%s), key is %d days old", shortID(id), days))

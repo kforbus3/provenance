@@ -22,7 +22,7 @@ import (
 // Nothing runs at all unless a rollout is live. This is not a periodic sweep of
 // the fleet; it is a response to an operator having started something.
 func (s *Service) Run(ctx context.Context, leader func() bool) {
-	if !s.cfg.ImagingNudge {
+	if !s.cfg.Live().ImagingNudge {
 		return
 	}
 	t := time.NewTicker(reconcileEvery)
