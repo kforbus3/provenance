@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.18 — 2026-12-09
 
 ### Security updates
 
