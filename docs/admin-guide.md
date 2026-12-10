@@ -449,7 +449,7 @@ as `settings.menu`.
 | Session Replay | Access | Play back recorded terminal and desktop sessions. | a session recording exists |
 | Schedules | Automation | Run playbooks, scans and updates on a timetable. | a schedule exists |
 | Jobs | Automation | The history of background jobs. System Health already shows their state. | — (starts hidden) |
-| Imaging | Provisioning | Build OS images, provision machines over PXE and roll out image updates. Needs the image builder. | the image builder is configured (`PROV_BUILDER_RUNNER_URL`) |
+| Imaging | Provisioning | Build OS images, provision machines over PXE and roll out image updates. Needs the image builder. | a machine has been provisioned with it |
 | Enrollment | Provisioning | The history of host enrollments, step by step. Hosts are enrolled from the Hosts page. | a host has been enrolled |
 | Network exposure | Security | Port and vulnerability scans of addresses and ranges, enrolled or not. | a network scan has run |
 | Credentials | Security | The credential vault: stored passwords, keys and their rotation. | a credential is stored |

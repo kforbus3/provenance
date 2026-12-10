@@ -17,8 +17,10 @@ Side menu**, grouped under the headings they appear under.
 
 - **Nothing you use disappears.** An install starting without saved choices gets
   them once: every section it already has data in (a registered database, a
-  stored credential, a recording, a configured log collector or Proxmox, …) is on,
-  the rest off. A new install starts with the core menu.
+  stored credential, a recording, a provisioned machine, a configured log
+  collector or Proxmox, …) is on, the rest off. A configured image builder that
+  has never provisioned anything does not count. A new install starts with the
+  core menu.
 - **Hiding is cosmetic.** The page still opens from a link or bookmark, with its
   usual permission check, and its background work keeps running. Permissions
   still decide what each person sees within the sections that are on.

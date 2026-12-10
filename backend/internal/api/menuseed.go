@@ -38,9 +38,8 @@ func seedMenu(ctx context.Context, st menuStore, cfg *config.Config, log *slog.L
 		log.Warn("side menu: could not tell which sections are in use; showing the core menu", "err", err)
 		return
 	}
-	// Two sections are decided by configuration rather than data.
+	// The log collector keeps no data here: configured is in use.
 	usage["logs"] = cfg.Live().AldgateURL != ""
-	usage["imaging"] = cfg.BuilderRunnerURL != ""
 	choices := menu.SeedChoices(usage)
 	stored, err := st.SeedMenuChoices(ctx, choices)
 	if err != nil {

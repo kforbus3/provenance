@@ -15,12 +15,13 @@ const menuSettingKey = "features"
 // MenuUsage reports, for each optional menu section that keeps data of its own,
 // whether this install has any. It is asked once, to choose the first menu of an
 // install that has never saved one (menu.SeedChoices); one statement, so that
-// costs a single round trip. Sections decided by configuration (the log
-// collector, the image builder) are added by the caller.
+// costs a single round trip. Imaging counts a machine that has checked in, not
+// a configured builder: a builder nobody provisions with is not use. The log
+// collector, which keeps no data here, is added by the caller.
 func (s *Store) MenuUsage(ctx context.Context) (map[string]bool, error) {
 	var databases, kubernetes, sessions, schedules, enrollment, netExposure, credentials,
 		roles, groups, serviceAccounts, accessPolicies, commandControl, accessReviews,
-		approvals, proxmox, reports bool
+		approvals, proxmox, reports, imaging bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT
 			EXISTS (SELECT 1 FROM databases),
@@ -38,10 +39,11 @@ func (s *Store) MenuUsage(ctx context.Context) (map[string]bool, error) {
 			EXISTS (SELECT 1 FROM access_reviews),
 			EXISTS (SELECT 1 FROM approval_requests) OR EXISTS (SELECT 1 FROM command_approvals),
 			COALESCE((SELECT (value->>'enabled')::boolean FROM settings WHERE key = 'proxmox'), false),
-			COALESCE((SELECT (value->>'enabled')::boolean FROM settings WHERE key = 'report_schedule'), false)`,
+			COALESCE((SELECT (value->>'enabled')::boolean FROM settings WHERE key = 'report_schedule'), false),
+			EXISTS (SELECT 1 FROM imaging_machines)`,
 	).Scan(&databases, &kubernetes, &sessions, &schedules, &enrollment, &netExposure, &credentials,
 		&roles, &groups, &serviceAccounts, &accessPolicies, &commandControl, &accessReviews,
-		&approvals, &proxmox, &reports)
+		&approvals, &proxmox, &reports, &imaging)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +53,7 @@ func (s *Store) MenuUsage(ctx context.Context) (map[string]bool, error) {
 		"credentials": credentials, "roles": roles, "groups": groups,
 		"service-accounts": serviceAccounts, "access-policies": accessPolicies,
 		"command-control": commandControl, "access-reviews": accessReviews,
-		"approvals": approvals, "proxmox": proxmox, "reports": reports,
+		"approvals": approvals, "proxmox": proxmox, "reports": reports, "imaging": imaging,
 	}, nil
 }
 

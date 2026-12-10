@@ -34,7 +34,9 @@ var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestSeedMenuFromUsageAndConfiguration(t *testing.T) {
 	st := &fakeMenuStore{usage: map[string]bool{"databases": true, "proxmox": true}}
-	cfg := &config.Config{AldgateURL: "http://aldgate:9200"} // a collector, no image builder
+	// A collector, and an image builder nobody has provisioned a machine with:
+	// configured is not in use for imaging.
+	cfg := &config.Config{AldgateURL: "http://aldgate:9200", BuilderRunnerURL: "http://builder-runner:8000"}
 	seedMenu(context.Background(), st, cfg, quiet)
 	if st.seeded == nil {
 		t.Fatal("nothing seeded on an install with no saved choices")
