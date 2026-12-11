@@ -167,7 +167,9 @@ func (s *Service) Restore(ctx context.Context, name string, opt RestoreOptions) 
 		cleanup()
 		return nil, err
 	}
-	counted := &countingReader{r: pipe}
+	// SQL bytes, counted after decompression: what psql was given, not the file size.
+	sql := newSQLReader(pipe)
+	counted := &countingReader{r: sql}
 	psql.Stdin = counted
 	var psqlErr, decErr strings.Builder
 	psql.Stderr = &psqlErr
@@ -193,7 +195,20 @@ func (s *Service) Restore(ctx context.Context, name string, opt RestoreOptions) 
 	//
 	// which reads exactly like a damaged dump and is nothing of the kind.
 	psqlWait := psql.Wait()
+	if psqlWait != nil {
+		// psql has stopped reading, so nothing drains openssl's output any more: it
+		// would block on a full pipe and Wait with it, for the hour this context
+		// allows, before the failure was reported. A multi-gigabyte dump always fills
+		// the pipe; the small ones in tests never did.
+		_ = dec.Process.Kill()
+	}
 	decWait := dec.Wait()
+	if zerr := sql.Failed(); zerr != nil {
+		cleanup()
+		return nil, fmt.Errorf("the backup could not be decompressed: %v (the file is damaged). "+
+			"Nothing was changed — the restore was building a separate database and it has "+
+			"been removed", zerr)
+	}
 	if psqlWait != nil {
 		cleanup()
 		// The live database was never touched, and saying so is most of what an

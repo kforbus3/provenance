@@ -52,7 +52,7 @@ func TestEveryBuiltServiceIsRedeployed(t *testing.T) {
 	// Every build line in the recipe: net-scanner has one of its own, with
 	// --no-deps, because it shares the jump host's network namespace and a plain
 	// `up` of it could recreate the jump host.
-	var target, pull string
+	var target, pull, prune string
 	inTarget := false
 	for _, l := range strings.Split(string(mk), "\n") {
 		if strings.HasPrefix(l, "redeploy-single:") {
@@ -70,7 +70,20 @@ func TestEveryBuiltServiceIsRedeployed(t *testing.T) {
 			if strings.Contains(l, "build --pull") {
 				pull += l + "\n"
 			}
+			if strings.Contains(l, " prune") && !strings.HasPrefix(strings.TrimSpace(l), "@#") {
+				prune += l + "\n"
+			}
 		}
+	}
+	// What each rebuild leaves behind is cleared, or the deploys fill the disk: six in
+	// one evening took production from 33% to 18% free.
+	if !strings.Contains(prune, "docker image prune") || !strings.Contains(prune, "docker builder prune") {
+		t.Error("redeploy-single no longer prunes the images and build cache each rebuild leaves behind")
+	}
+	// And only those: -a/--all removes every image no container is running, which is
+	// the :rollback tags and the imaging builders' images.
+	if strings.Contains(prune, " -a") || strings.Contains(prune, "--all") {
+		t.Error("redeploy-single prunes with -a/--all, which deletes the :rollback and builder images")
 	}
 	if target == "" {
 		t.Fatal("redeploy-single has no `up -d --build` line — the recipe changed shape")

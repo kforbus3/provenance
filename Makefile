@@ -86,6 +86,15 @@ redeploy-single: env ## Update every locally built app service in place, leaving
 	@# --no-deps is what keeps that dependency from recreating the jump host -- the
 	@# exact overlay blip this target exists to avoid -- when its config has drifted.
 	$(COMPOSE_SINGLE) up -d --build --no-deps net-scanner
+	@# Clear what the rebuild just made obsolete. Every rebuild leaves the image it
+	@# replaced untagged, and the build cache grows by about 2 GB a deploy: six
+	@# deploys in one evening took the production host from 33% to 18% free and
+	@# raised a disk alert. Untagged images only -- never `-a`, which would take the
+	@# :rollback tags and the imaging builders' images -- and build cache past the
+	@# newest 5 GB, which keeps the next build's layers warm. Best-effort (leading
+	@# `-`): the deploy has already succeeded by this point.
+	-@docker image prune -f >/dev/null
+	-@docker builder prune -f --keep-storage 5GB >/dev/null
 	@echo "App services updated. The jump host and overlay were left running, so hosts stay reachable."
 	@# This target deliberately does not touch the jump host — which means a release
 	@# that changes its ports, volumes or entrypoint (e.g. publishing the OpenVPN port)

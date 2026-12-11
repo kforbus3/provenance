@@ -36,7 +36,8 @@ type VerifyResult struct {
 	// reported separately so it cannot be read as one.
 	HMACPresent bool `json:"hmacPresent"`
 	HMACValid   bool `json:"hmacValid"`
-	// Decrypted is the plaintext size. A backup that decrypts to nothing is the
+	// Decrypted is the size of the SQL inside, after decryption and decompression. A
+	// backup that decrypts to nothing is the
 	// failure this is most likely to catch: a wrong passphrase yields an error, but a
 	// dump that was empty at creation yields a perfectly valid, perfectly useless file.
 	Decrypted int64 `json:"decryptedBytes"`
@@ -129,8 +130,16 @@ func (s *Service) Verify(ctx context.Context, name string) (*VerifyResult, error
 	if err := dec.Start(); err != nil {
 		return nil, err
 	}
-	res.Decrypted, res.Tables, res.Copies, res.Complete = scanDump(out)
-	if werr := dec.Wait(); werr != nil {
+	sql := newSQLReader(out)
+	res.Decrypted, res.Tables, res.Copies, res.Complete = scanDump(sql)
+	// Whatever scanDump left unread, so openssl can finish writing and exit: a stream
+	// that stopped early (damaged gzip) would otherwise hold Wait on a full pipe.
+	_, _ = io.Copy(io.Discard, out)
+	werr := dec.Wait()
+	if zerr := sql.Failed(); zerr != nil && werr == nil {
+		return nil, fmt.Errorf("could not decompress this backup (the file is damaged): %v", zerr)
+	}
+	if werr != nil {
 		return nil, fmt.Errorf("could not decrypt this backup (wrong passphrase, or the file is damaged): %v %s",
 			werr, strings.TrimSpace(decErr.String()))
 	}

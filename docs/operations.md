@@ -19,6 +19,13 @@ Day-to-day operator flows for Provenance. Assumes the stack is up via `make up`.
 > silently does not work rather than an error. Use **`make up-single`** for those.
 > `redeploy-single` warns when the running jump host predates its compose file.
 
+> **Each `redeploy-single` clears up after itself:** the images the rebuild replaced
+> (untagged ones only; `:rollback` and the imaging builders' images are tagged and
+> kept) and build cache past the newest 5 GB. Without that every deploy left about
+> 2 GB behind, and a busy evening of deploys was enough to raise a disk alert. An
+> install deployed before v2.2.21 can reclaim what has piled up with
+> `docker image prune -f && docker builder prune -f --keep-storage 5GB`.
+
 ## Orphaned SSH host-key pins
 
 `ssh_host_keys` records the key first seen for each address a host is dialled as.
@@ -825,13 +832,15 @@ run and any last error. Check it first when something looks wrong fleet-wide.
 
 ## Backup & Restore
 
-**Settings → Backup & Restore** (admin) takes **encrypted database backups**: `pg_dump` piped
-through `openssl` **AES-256**, written as `prov-backup-<ts>.sql.enc`. **Back up now** runs one
+**Settings → Backup & Restore** (admin) takes **encrypted database backups**: `pg_dump`
+(gzip-compressed) piped through `openssl` **AES-256**, written as `prov-backup-<ts>.sql.enc`. **Back up now** runs one
 immediately; an optional **schedule** (interval) plus **retention** (keep last N) automates it;
 **Download** saves a backup file.
 
 Restore is an **offline** operation — decrypt and load straight into Postgres, e.g.
-`openssl enc -d -aes-256-cbc -pbkdf2 -in <file>.sql.enc | psql …`. The full, tested procedure is
+`openssl enc -d -aes-256-cbc -pbkdf2 -in <file>.sql.enc | gzip -dcf | psql …` (backups are
+gzip-compressed inside the encryption since v2.2.21; `gzip -dcf` also passes an older,
+uncompressed one through unchanged). The full, tested procedure is
 the [Break-Glass & Recovery Runbook](./break-glass.md).
 
 > Map **`PROV_BACKUP_DIR`** (default `/var/lib/prov/backups`) to **off-host** storage, and keep

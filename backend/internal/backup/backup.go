@@ -1,5 +1,5 @@
-// Package backup creates encrypted logical database backups (pg_dump piped
-// through openssl AES-256-CBC/PBKDF2) to a destination directory, optionally on
+// Package backup creates encrypted logical database backups (pg_dump, gzipped,
+// piped through openssl AES-256-CBC/PBKDF2) to a destination directory, optionally on
 // a recurring schedule with retention. The standard openssl format means a
 // backup can be restored anywhere with a one-line command (see the break-glass /
 // disaster-recovery runbook) — no Provenance-specific tooling required.
@@ -211,7 +211,7 @@ func (s *Service) Create(ctx context.Context) (*Info, error) {
 	if derr != nil {
 		return nil, derr
 	}
-	dump := exec.CommandContext(cctx, "pg_dump", "--no-owner", "--clean", "--if-exists")
+	dump := exec.CommandContext(cctx, "pg_dump", "--no-owner", "--clean", "--if-exists", "-Z", dumpCompression)
 	dump.Env = append(os.Environ(), dumpEnv...)
 	// pg_dump's stderr, kept. Only openssl's was, so every dump failure reported
 	// "pg_dump=exit status 1" and nothing else -- including the one that matters here,

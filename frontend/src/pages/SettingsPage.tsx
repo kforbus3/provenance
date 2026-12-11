@@ -1518,7 +1518,7 @@ function BackupCard() {
         <Typography variant="body2">Restore an encrypted backup (offline):</Typography>
         <Box component="pre" sx={{ m: 0, mt: 0.5, fontSize: 12, whiteSpace: "pre-wrap" }}>
           openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:$PROV_BACKUP_PASSPHRASE \{"\n"}
-          {"  "}-in prov-backup-*.sql.enc | psql "$PROV_DATABASE_URL"
+          {"  "}-in prov-backup-*.sql.enc | gzip -dcf | psql "$PROV_DATABASE_URL"
         </Box>
         See the break-glass / disaster-recovery guide for the full procedure.
       </Alert>

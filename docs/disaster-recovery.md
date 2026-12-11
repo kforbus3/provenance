@@ -11,7 +11,7 @@ database, protected by `PROV_CA_PASSPHRASE`.
 > **The encrypted-backup and rebuild procedure lives in
 > [break-glass.md](./break-glass.md) — that runbook is authoritative.** Provenance's
 > shipped backups are produced under **Settings → Backup & Restore**: `pg_dump`
-> piped through `openssl` (AES-256-CBC, PBKDF2) into `PROV_BACKUP_DIR`
+> (gzip-compressed) piped through `openssl` (AES-256-CBC, PBKDF2) into `PROV_BACKUP_DIR`
 > (default `/var/lib/prov/backups`), with optional scheduling + retention.
 > This document does **not** repeat those steps; it covers what to protect and
 > the recovery scenarios around them.
@@ -80,8 +80,8 @@ that DR planning must account for separately:
 ## Restore (full)
 
 The end-to-end **rebuild-from-backup** procedure — decrypting the backup with
-`openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:"$PROV_BACKUP_PASSPHRASE"` and
-piping into `psql "$PROV_DATABASE_URL"`, then restarting the backend — is in
+`openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:"$PROV_BACKUP_PASSPHRASE"`, through
+`gzip -dcf`, and into `psql "$PROV_DATABASE_URL"`, then restarting the backend — is in
 [break-glass.md](./break-glass.md). DR-specific notes that complete that flow:
 
 1. Bring the stack up with the **same `.env`** — crucially the same
@@ -170,8 +170,8 @@ as a security incident, and preserve evidence (DB snapshot + exports).
 
 **Backup** — Admins manage encrypted backups under **Settings → Backup & Restore**:
 "Back up now", scheduled backups with a retention count, and download. Each file is
-`pg_dump` piped through `openssl` (AES-256-CBC, PBKDF2) into `PROV_BACKUP_DIR`
-(default `/var/lib/prov/backups`, the `backups` volume). See
+`pg_dump` (gzip-compressed) piped through `openssl` (AES-256-CBC, PBKDF2) into
+`PROV_BACKUP_DIR` (default `/var/lib/prov/backups`, the `backups` volume). See
 [break-glass.md](./break-glass.md) for the full procedure.
 
 **Restore** — performed offline; the encrypted file is standard openssl, so it
@@ -179,8 +179,12 @@ restores anywhere with no Provenance-specific tooling:
 
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:"$PROV_BACKUP_PASSPHRASE" \
-  -in prov-backup-YYYYMMDD-HHMMSS.sql.enc | psql "$PROV_DATABASE_URL"
+  -in prov-backup-YYYYMMDD-HHMMSS.sql.enc | gzip -dcf | psql "$PROV_DATABASE_URL"
 ```
+
+Backups from v2.2.21 on are gzip-compressed inside the encryption (a seventh of the
+size); older ones are plain SQL. `gzip -dcf` reads both: it decompresses a gzip stream
+and passes anything else through unchanged.
 
 **Verify integrity first (recommended).** Each backup ships a detached
 `<file>.sql.enc.hmac` authentication tag (HMAC-SHA256 over the ciphertext). Confirm the
