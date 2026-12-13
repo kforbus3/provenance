@@ -5,6 +5,26 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### grype scanner: memory limit raised to 6G so the vuln DB stays in memory
+
+**On 2026-12-13 every scheduled vulnerability scan (13 hosts) failed with `scanner unreachable …
+context deadline exceeded`.** The grype vulnerability database has grown to 3.8 GB unpacked,
+more than the scanner's 3G memory limit. The kernel counts the cached database file against
+that limit, so it could never stay cached: every scan re-read it from disk (440 GB of reads in
+two days). That made scans slow (~5 min) on a normal day, and on a morning when the host's
+storage was busy (a ZFS scrub, the weekly VM backup and a large copy on the NAS that holds the
+VM disks) none finished inside the 20-minute limit.
+
+- The default limit is 6G in compose (`GRYPE_MEMORY_LIMIT`), 6Gi in the Kubernetes manifest
+  and in the Helm chart (which was still at 2Gi). It is a cap, not a reservation: the cached
+  database is the first memory the kernel takes back when the host needs it.
+- Comments that called the database "~1 GB" now give its real size.
+
+**Deploy:** recreate the scanner, e.g. `docker compose … up -d --no-deps grype-scanner`; an
+install that sets `GRYPE_MEMORY_LIMIT` in `.env` keeps its own value.
+
 ## v2.2.21 — 2026-12-10
 
 ### Disk alerts that outlived the cleanup, and the disk use behind them

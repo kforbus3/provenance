@@ -86,12 +86,14 @@ spec:
               memory: "128Mi"
             limits:
               cpu: "2000m"
-              # 3Gi: one grype cataloguing a large image reached 1.9 GB RSS; the
-              # sidecar derives a per-process GOMEMLIMIT from this cgroup limit.
-              memory: "3Gi"
+              # 6Gi: the vuln DB (3.8 GB unpacked, 2026-12-13) has to fit in page
+              # cache, which counts against this limit, or every scan re-reads it
+              # from disk; plus one grype cataloguing a large image reaches 1.9 GB
+              # RSS. The sidecar derives a per-process GOMEMLIMIT from this limit.
+              memory: "6Gi"
           securityContext:
             allowPrivilegeEscalation: false
-            # Immutable root fs. The ~1 GB vuln DB persists on the PVC and syft's scan
+            # Immutable root fs. The vuln DB (~4 GB) persists on the PVC and syft's scan
             # scratch space goes to the /tmp emptyDir (TMPDIR above), so nothing needs
             # to write to the root filesystem.
             readOnlyRootFilesystem: true
