@@ -8,6 +8,11 @@ dashboard are in place. Both a FIPS boot and a default WireGuard boot are valida
 Docker. The only remaining items are operator-provided (FIPS-OpenSSL host images) — see
 "Implementation status" below.
 
+**Post-quantum key exchange combines with FIPS mode** (see [post-quantum.md](./post-quantum.md)):
+with the mode on Prefer or Require, a FIPS deployment's SSH offers `mlkem768x25519-sha256`
+ahead of the ECDH P-256/P-384 pin (Go registers it under `fips140=on`), and the OpenVPN
+overlay offers `SecP256r1MLKEM768:SecP384r1MLKEM1024` — the NIST-curve hybrids, never X25519.
+
 ## Verified on real FIPS hardware (2026-09-19)
 
 Tested on Ubuntu 22.04.5 with `pro enable fips-updates` — `fips_enabled=1`, kernel

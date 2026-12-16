@@ -40,6 +40,7 @@ and the reference for each part is below.
 | [developer-guide.md](./developer-guide.md) | developers | Build/test, layout, adding modules |
 | [host-enrollment-guide.md](./host-enrollment-guide.md) | operators | Enrolling hosts (5 methods, incl. direct skip-WireGuard), authorization |
 | [security-guide.md](./security-guide.md) | security | Controls, MFA, rate limiting, hardening, checklist |
+| [post-quantum.md](./post-quantum.md) | security / operators | Hybrid ML-KEM key exchange: Provenance's mode, per-host policy, readiness |
 | [certificate-lifecycle.md](./certificate-lifecycle.md) | operators | CA, issuance, renewal, revocation, rotation |
 | [disaster-recovery.md](./disaster-recovery.md) | operators | Backup, restore, recovery scenarios |
 | [break-glass.md](./break-glass.md) | operators / security | Emergency recovery runbook: encrypted backups + break-glass access |
