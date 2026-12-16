@@ -17,6 +17,7 @@ import { SupportBundleCard } from "./settings/SupportBundleCard";
 import { AptMirrorsCard } from "./settings/AptMirrorsCard";
 import { OffsiteBackupCard } from "./settings/OffsiteBackupCard";
 import { EnvironmentSettingsCard, RuntimeSettingsCard } from "./settings/RuntimeSettingsCard";
+import { PostQuantumCard } from "./settings/PostQuantumCard";
 import { SideMenuCard } from "./settings/SideMenuCard";
 import {
   getNotifications, listEventTypes, saveNotifications, testNotification,
@@ -146,6 +147,7 @@ export function SettingsPage() {
           {tab === 3 && (
             <>
               <EncryptionCard />
+              <PostQuantumCard />
               <ExternalSecretsCard />
               <WGSettingsCard current={settings["wireguard"]} />
               <ScanCard current={settings["scan_policy"]} />
