@@ -16,10 +16,12 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/kforbus3/provenance/backend/internal/config"
+	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
 	"github.com/kforbus3/provenance/backend/internal/krl"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/overlay"
 	"github.com/kforbus3/provenance/backend/internal/overlaypki"
+	"github.com/kforbus3/provenance/backend/internal/pqc"
 	princ "github.com/kforbus3/provenance/backend/internal/principals"
 	"github.com/kforbus3/provenance/backend/internal/sshgw"
 	"github.com/kforbus3/provenance/backend/internal/store"
@@ -42,7 +44,14 @@ type Service struct {
 	// pki issues and revokes the certificate overlays' client certificates. Nil on a
 	// WireGuard-only deployment, which never needs it.
 	pki *overlaypki.PKI
+	// pqc applies the host's post-quantum policy at the end of an enrollment, and
+	// decides whether its WireGuard tunnel gets a pre-shared key from the start.
+	// Nil leaves both out (tests, and builds without it wired).
+	pqc *pqc.Service
 }
+
+// SetPQC wires the post-quantum service in.
+func (s *Service) SetPQC(p *pqc.Service) { s.pqc = p }
 
 // New constructs the enrollment Service. overlays may be nil/empty (WireGuard only);
 // it carries the cert-overlay provisioners (OpenVPN) when built.
@@ -118,6 +127,10 @@ type EnrollParams struct {
 	// default PROV_OVERLAY), "wireguard" or "openvpn". Lets an operator
 	// pick a per-host VPN at enrollment. Ignored when SkipWireGuard is set.
 	Overlay string
+	// PQCPolicy sets the host's post-quantum policy as part of enrolling it:
+	// "" leaves whatever the host has (a new host follows Provenance's mode),
+	// "default" resets it to follow Provenance's mode, off/prefer/require set it.
+	PQCPolicy string
 }
 
 func (p EnrollParams) method() string {
@@ -171,6 +184,22 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 			Detail: map[string]any{"step": name, "error": err.Error()},
 		})
 		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+
+	// The post-quantum policy chosen in the enroll dialog is recorded first, so
+	// every step below (the WireGuard key, the OpenVPN groups, sshd) uses it.
+	if pol := strings.ToLower(strings.TrimSpace(params.PQCPolicy)); pol != "" && s.pqc != nil {
+		if pol == "default" {
+			pol = ""
+		}
+		if pol != "" {
+			if _, perr := cryptoprofile.ParsePQCMode(pol); perr != nil {
+				return fail("post_quantum_policy", perr)
+			}
+		}
+		if perr := s.store.SetHostPQCPolicy(ctx, host.ID, pol); perr != nil {
+			return fail("post_quantum_policy", perr)
+		}
 	}
 
 	// For a directly-reachable host, drop any stale WireGuard overlay address up
@@ -388,6 +417,15 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 		if ov == nil {
 			return fail("configure_overlay", fmt.Errorf("overlay %q is not available on this deployment", effOverlay))
 		}
+		// A client that will speak only hybrid TLS groups needs a server that offers
+		// them, and the jump host's server follows Provenance's own mode. Said here,
+		// before anything is provisioned, rather than as a tunnel that never comes up.
+		if s.pqc != nil && s.pqc.EffectiveMode(ctx, host.ID) == cryptoprofile.PQCRequire && s.pqc.Mode() == cryptoprofile.PQCOff {
+			return fail("configure_overlay", fmt.Errorf("this host's post-quantum policy is require, but Provenance's own "+
+				"mode is off, so the jump host's OpenVPN server offers classical groups only and the tunnel could never "+
+				"come up. Set Provenance's mode to prefer (Settings > Infrastructure > Post-quantum cryptography), or "+
+				"choose prefer for this host"))
+		}
 		if params.SkipWireGuard {
 			step("configure_host_overlay", "skipped",
 				"host is directly reachable from the jump host — no overlay")
@@ -435,6 +473,18 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 		if jumpEndpoint == "" {
 			jumpEndpoint = s.cfg.WGJumpEndpoint
 		}
+		// Post-quantum: the tunnel gets its pre-shared key from the first bring-up, on
+		// both ends, rather than in a second change straight after. It reaches the host
+		// on stdin and a 0600 file, never a command line (ps would show it).
+		psk, perr := s.enrollmentPSK(ctx, host)
+		if perr != nil {
+			return fail("configure_host_wireguard", perr)
+		}
+		if psk != "" {
+			if derr := deliverPending(hostClient, priv, s.hostPSKPending(), psk); derr != nil {
+				return fail("configure_host_wireguard", derr)
+			}
+		}
 		out, err := priv(s.hostWGScript(wgIP, jumpPub, jumpEndpoint))
 		if err != nil {
 			return fail("configure_host_wireguard", orErr(err, out))
@@ -458,11 +508,22 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 		if verr := validatePeerInputs(hostPub, hostEndpoint, wgIP); verr != nil {
 			return fail("configure_jump_peer", verr)
 		}
+		if psk != "" {
+			jumpPriv := func(script string) (string, error) { return run(jumpClient, "sudo -n sh -c "+shellQuote(script)) }
+			if derr := deliverPending(jumpClient, jumpPriv, s.jumpPSKPending(host.Hostname), psk); derr != nil {
+				return fail("configure_jump_peer", derr)
+			}
+		}
 		jumpScript := s.jumpPeerScript(host.Hostname, hostPub, hostEndpoint, wgIP)
 		if jout, jerr := run(jumpClient, "sudo sh -c "+shellQuote(jumpScript)); jerr != nil {
 			return fail("configure_jump_peer", orErr(jerr, jout))
 		}
-		step("configure_jump_peer", "ok", fmt.Sprintf("peer %s allowed-ips %s/32", short(hostPub), wgIP))
+		pskNote := ""
+		if psk != "" {
+			pskNote = ", post-quantum pre-shared key set"
+		}
+		step("configure_jump_peer", "ok", fmt.Sprintf("peer %s allowed-ips %s/32%s", short(hostPub), wgIP, pskNote))
+		s.recordEnrollmentPSK(ctx, host, psk, sshgw.ClientKEX(hostClient))
 		// Persist the host's overlay public key so a standby jump host can rebuild the
 		// peer list from Postgres on failover (best-effort; not fatal to enrollment).
 		if perr := s.store.SetHostWGPublicKey(ctx, host.ID, hostPub); perr != nil {
@@ -547,6 +608,12 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 		// fabric has a limited data plane and legitimately can't complete this.
 		step("verify_certificate_login", "failed", verr.Error()+" (non-fatal outside production)")
 	}
+
+	// 12) Post-quantum: bring the host's sshd to its policy. The overlay half was set
+	//     above; this is the sshd half, through the same verified commit-confirm path
+	//     an apply from the host page uses. Never fatal: the host is enrolled and
+	//     reachable either way, and the result is on the host's page.
+	s.applyPQCAtEnrollment(ctx, host, step)
 
 	_ = s.store.FinishEnrollmentJob(ctx, job.ID, "succeeded", "")
 	_, _ = s.store.AppendAudit(ctx, models.AuditEvent{
@@ -712,6 +779,13 @@ mkdir -p /etc/wireguard; umask 077
 [ -f /etc/wireguard/$IF.key ] || wg genkey > /etc/wireguard/$IF.key
 PRIV=$(cat /etc/wireguard/$IF.key)
 PUB=$(printf '%%s' "$PRIV" | wg pubkey)
+# A post-quantum pre-shared key, if enrollment left one (it never travels on a
+# command line). Absent means none: a re-enrollment that drops it must not keep it.
+PSK=""
+if [ -s /etc/wireguard/$IF.psk.pending ]; then PSK=$(cat /etc/wireguard/$IF.psk.pending); fi
+rm -f /etc/wireguard/$IF.psk.pending
+PSKLINE=""
+[ -n "$PSK" ] && PSKLINE="PresharedKey = $PSK"
 # The interface address keeps its /24: the connected route it creates is harmless
 # (WireGuard drops a packet for an address no peer claims), and narrowing it would
 # change source-address selection on the host for no security gain. AllowedIPs is
@@ -723,6 +797,7 @@ PrivateKey = $PRIV
 ListenPort = $PORT
 [Peer]
 PublicKey = $JPUB
+$PSKLINE
 Endpoint = $JEP
 AllowedIPs = $ALLOWED
 PersistentKeepalive = 25
@@ -748,7 +823,11 @@ if [ "$UP" != yes ]; then
   fi
   ip link show $IF >/dev/null 2>&1 || { echo "ERROR no wireguard interface available"; exit 1; }
   printf '%%s' "$PRIV" | wg set $IF private-key /dev/stdin listen-port $PORT
-  wg set $IF peer "$JPUB" endpoint "$JEP" allowed-ips $ALLOWED persistent-keepalive 25
+  if [ -n "$PSK" ]; then
+    printf '%%s' "$PSK" | wg set $IF peer "$JPUB" preshared-key /dev/stdin endpoint "$JEP" allowed-ips $ALLOWED persistent-keepalive 25
+  else
+    wg set $IF peer "$JPUB" endpoint "$JEP" allowed-ips $ALLOWED persistent-keepalive 25
+  fi
   ip address add $IP/24 dev $IF 2>/dev/null || true
   ip link set $IF up
 fi
@@ -921,6 +1000,13 @@ func (s *Service) retireJumpPeer(ctx context.Context, host *models.Host, jumpCli
 		*notes = append(*notes, "could not clear the stored public key: "+err.Error())
 		*degraded = true
 	}
+	// Its post-quantum pre-shared key goes with it, for the same reason: a standby
+	// hub rebuilt from Postgres must not restore a key for a peer that is gone.
+	if s.pqc != nil {
+		if err := s.store.SetHostWGPSK(ctx, host.ID, "", ""); err != nil {
+			*notes = append(*notes, "could not clear the stored pre-shared key: "+err.Error())
+		}
+	}
 }
 
 // hasOverlayState reports whether a host has been on the overlay before — a completed
@@ -1083,7 +1169,19 @@ for f in /etc/wireguard/peers/*.conf; do
     if [ "$f" != "/etc/wireguard/peers/${NAME}.conf" ]; then rm -f "$f"; fi
   fi
 done
-wg set $IF peer "$NEW" endpoint '%s' allowed-ips ${WGIP}/32 persistent-keepalive 25
+# The post-quantum pre-shared key enrollment left (or none). Set EXPLICITLY either
+# way: a re-enrolled host keeps its public key, and a peer updated without naming
+# a key keeps whatever key it had -- which the host no longer has.
+PSKF=/etc/wireguard/peers/${NAME}.psk.pending
+PSKLINE=""
+if [ -s "$PSKF" ]; then
+  PSKARG="$PSKF"
+  PSKLINE="PresharedKey = $(cat "$PSKF")"
+else
+  PSKARG=/dev/null
+fi
+wg set $IF peer "$NEW" preshared-key "$PSKARG" endpoint '%s' allowed-ips ${WGIP}/32 persistent-keepalive 25
+umask 077
 cat > /etc/wireguard/peers/${NAME}.conf <<'EOF'
 [Peer]
 PublicKey = %s
@@ -1091,6 +1189,11 @@ AllowedIPs = %s/32
 Endpoint = %s
 PersistentKeepalive = 25
 EOF
+# The key goes in after the quoted heredoc, so nothing else in the fragment is ever
+# shell-expanded. The hub restores peers from these files on restart.
+if [ -n "$PSKLINE" ]; then sed -i "/^PublicKey/a $PSKLINE" /etc/wireguard/peers/${NAME}.conf; fi
+chmod 600 /etc/wireguard/peers/${NAME}.conf
+rm -f "$PSKF"
 echo OK`,
 		iface, hostPub, wgIP, sanitize(hostname), hostEndpoint, hostPub, wgIP, hostEndpoint)
 }
@@ -1163,6 +1266,13 @@ rm -f /etc/ssh/auth_principals/fleet /etc/ssh/auth_principals/fleet-login
 rm -f /etc/ssh/auth_principals/prov /etc/ssh/auth_principals/prov-login
 rmdir /etc/ssh/auth_principals 2>/dev/null
 rm -f /etc/ssh/sshd_config.d/00-prov.conf /etc/ssh/sshd_config.d/00-fleet.conf
+# The post-quantum key-exchange directive: a drop-in, or a marked block at the top
+# of sshd_config on a host with no Include. Left behind it would pin a list nothing
+# maintains any more -- and an OpenSSH that later drops a name in it refuses to start.
+rm -f /etc/ssh/sshd_config.d/00-prov-pqc.conf
+sed -i '/^# BEGIN prov-pqc$/,/^# END prov-pqc$/d' /etc/ssh/sshd_config 2>/dev/null
+rm -rf /var/lib/prov/pqc
+rm -f /etc/wireguard/*.psk.pending 2>/dev/null
 # The KRL directive is appended on its own, and on a host with no
 # /etc/ssh/sshd_config.d it goes into the MAIN sshd_config rather than a drop-in.
 # Removing the KRL file while a directive still names it leaves an sshd that fails

@@ -565,6 +565,7 @@ the validation, sealing and audit above. API: `GET`/`PUT /api/v1/settings/runtim
 |  | Agent check-in interval | `PROV_AGENT_INTERVAL` | `300` |
 |  | Nudge agents when there is work | `PROV_IMAGING_NUDGE` | `true` |
 |  | Image passphrase path | `PROV_IMAGING_SECRET_PREFIX` | `secret/provenance/images` |
+| Infrastructure → Post-quantum cryptography | Post-quantum key exchange | `PROV_PQC_MODE` | `off` |
 | Maintenance → History retention | Keep activity history for | `PROV_ACTIVITY_RETENTION` | `0s` |
 | Maintenance → Update channel | Update channel URL | `PROV_UPDATE_CHANNEL_URL` | — |
 | Maintenance → Diagnostics | Log level | `PROV_LOG_LEVEL` | `info` |

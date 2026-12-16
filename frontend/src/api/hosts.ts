@@ -448,6 +448,9 @@ export interface EnrollParams {
   // VPN overlay transport for this host: "" / undefined = deployment default,
   // otherwise wireguard | openvpn. openvpn is the FIPS (certificate-authenticated) overlay.
   overlay?: "" | "wireguard" | "openvpn";
+  // Post-quantum policy set as part of enrolling: undefined/"" keeps what the host has,
+  // "default" follows Provenance's mode, off | prefer | require set it.
+  pqcPolicy?: "" | "default" | "off" | "prefer" | "require";
 }
 
 // Enroll installs CA trust + WireGuard on the host (when bootstrapping), sets up

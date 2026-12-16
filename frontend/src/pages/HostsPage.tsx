@@ -58,6 +58,7 @@ import {
 import { WgDownChip, WgOnChip, overlayLabel, wgDegraded, wgHealthy } from "../components/WgStatus";
 import { saveBlob } from "../lib/download";
 import { migrateLoginAccount } from "../api/enrollmentApi";
+import { PostQuantumDialog } from "../components/PostQuantumDialog";
 
 const STATUS_COLOR: Record<string, "success" | "error" | "warning" | "default"> = {
   online: "success",
@@ -148,7 +149,7 @@ export function enrolLoggingMessage(res: LogEnrolResult): { text: string; sticky
 // benefit only — the backend rejects independently.
 export const ACCOUNT_RE = /^[a-z_][a-z0-9_-]{0,30}$/;
 
-type BulkAction = "scan" | "refresh" | "maintenance" | "tags" | "sendLogs" | "migrateAccount" | "retireOldAccount";
+type BulkAction = "scan" | "refresh" | "maintenance" | "tags" | "sendLogs" | "migrateAccount" | "retireOldAccount" | "pqc";
 
 interface ToolbarProps {
   selectedCount: number;
@@ -183,6 +184,7 @@ export function HostsToolbar({ selectedCount, onNew, onDelete, onRefresh, onBulk
             <MenuItem onClick={() => pick("sendLogs")}>Send logs to collector</MenuItem>
             <MenuItem onClick={() => pick("migrateAccount")}>Migrate login account (keeps the old one)</MenuItem>
             <MenuItem onClick={() => pick("retireOldAccount")}>Retire the superseded account…</MenuItem>
+            <MenuItem onClick={() => pick("pqc")}>Post-quantum policy…</MenuItem>
           </Menu>
           <Button
             color="error"
@@ -605,6 +607,7 @@ export function HostsPage() {
   const bulkAccountRef = useRef("prov");
   const [bulkMaintOpen, setBulkMaintOpen] = useState(false);
   const [retireOpen, setRetireOpen] = useState(false);
+  const [pqcOpen, setPqcOpen] = useState(false);
   // The account to migrate ONTO. The backend has always accepted any name; this field
   // was missing, which left the action able to target only the default — and therefore a
   // no-op on a fleet already there.
@@ -715,6 +718,7 @@ export function HostsPage() {
     else if (action === "tags") setBulkTagsOpen(true);
     else if (action === "migrateAccount") { setMigrateAccount("prov"); setMigrateOpen(true); }
     else if (action === "retireOldAccount") setRetireOpen(true);
+    else if (action === "pqc") setPqcOpen(true);
   };
 
   const createMut = useMutation({
@@ -1173,6 +1177,15 @@ export function HostsPage() {
             </Button>
           </DialogActions>
         </Dialog>
+        {pqcOpen && (
+          <PostQuantumDialog
+            open
+            onClose={() => setPqcOpen(false)}
+            hosts={allHosts
+              .filter((h) => selectedIds.includes(h.id))
+              .map((h) => ({ id: h.id, hostname: h.hostname }))}
+          />
+        )}
         <Dialog open={retireOpen} onClose={() => setRetireOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Retire the superseded account on {selectedIds.length} host(s)?</DialogTitle>
         <DialogContent>
@@ -2402,6 +2415,8 @@ export function EnrollCredsDialog({
   const [skipWireGuard, setSkipWireGuard] = useState(false);
   // VPN overlay: "" = deployment default. openvpn is the FIPS overlay.
   const [overlay, setOverlay] = useState<"" | "wireguard" | "openvpn">("");
+  // Post-quantum policy: "" keeps whatever the host has (a new host follows Provenance).
+  const [pqcPolicy, setPqcPolicy] = useState<"" | "default" | "off" | "prefer" | "require">("");
   // No-install (ssh-pipe) flow state.
   const [sshTarget, setSshTarget] = useState("");
   const [hostPubKey, setHostPubKey] = useState("");
@@ -2734,6 +2749,18 @@ export function EnrollCredsDialog({
           <MenuItem value="wireguard">WireGuard</MenuItem>
           <MenuItem value="openvpn">OpenVPN (FIPS)</MenuItem>
         </TextField>
+        <TextField
+          select fullWidth sx={{ mt: 2 }}
+          label="Post-quantum policy" value={pqcPolicy}
+          onChange={(e) => setPqcPolicy(e.target.value as "" | "default" | "off" | "prefer" | "require")}
+          helperText="Hybrid ML-KEM key exchange for this host's sshd and its overlay tunnel (a WireGuard pre-shared key, or hybrid OpenVPN groups). Require makes the host's sshd refuse classical key exchange and needs OpenSSH 9.9 or newer (Debian 13 ships 10.0). Applied as the last enrollment step, through a verified change that undoes itself if it cuts the host off."
+        >
+          <MenuItem value="">Keep the host's current policy (a new host follows Provenance's mode)</MenuItem>
+          <MenuItem value="default">Follow Provenance's mode</MenuItem>
+          <MenuItem value="off">Off</MenuItem>
+          <MenuItem value="prefer">Prefer post-quantum</MenuItem>
+          <MenuItem value="require">Require post-quantum</MenuItem>
+        </TextField>
         {!skipWireGuard && targetPlan && (
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, ml: 1.5 }}>
             {switching ? (
@@ -2784,7 +2811,7 @@ export function EnrollCredsDialog({
           <Button
             variant="contained"
             disabled={method === "agent" || (method === "password" && password === "") || (method === "key" && privateKey.trim() === "")}
-            onClick={() => onSubmit({ method, bootstrapUser, password, privateKey, keyPassphrase, sudoPassword, wgEndpoint, viaJump, skipWireGuard, overlay: overlay || undefined }, effectiveOverlay)}
+            onClick={() => onSubmit({ method, bootstrapUser, password, privateKey, keyPassphrase, sudoPassword, wgEndpoint, viaJump, skipWireGuard, overlay: overlay || undefined, pqcPolicy: pqcPolicy || undefined }, effectiveOverlay)}
           >
             Enroll
           </Button>

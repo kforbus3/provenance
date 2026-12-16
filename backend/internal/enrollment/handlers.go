@@ -56,6 +56,9 @@ type enrollReq struct {
 	ViaJump       bool   `json:"viaJump"`       // route bootstrap through the jump host
 	SkipWireGuard bool   `json:"skipWireGuard"` // host is directly reachable from the jump host
 	Overlay       string `json:"overlay"`       // "" (default) | wireguard | openvpn
+	// PQCPolicy is the host's post-quantum policy: "" keeps what it has, "default"
+	// follows Provenance's mode, off | prefer | require set it.
+	PQCPolicy string `json:"pqcPolicy"`
 }
 
 // enrollmentBudget bounds one whole enrollment run.
@@ -116,13 +119,19 @@ func (h *handler) enroll(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "overlay must be one of: wireguard, openvpn")
 		return
 	}
+	switch req.PQCPolicy {
+	case "", "default", "off", "prefer", "require":
+	default:
+		httpx.WriteError(w, http.StatusBadRequest, "pqcPolicy must be one of: default, off, prefer, require")
+		return
+	}
 	ctx, cancel := detachEnrollment(r)
 	defer cancel()
 	res, err := h.svc.Enroll(ctx, p.SessionID, host, &p.UserID, EnrollParams{
 		Method: req.Method, BootstrapUser: req.BootstrapUser, Password: req.Password,
 		PrivateKey: req.PrivateKey, KeyPassphrase: req.KeyPassphrase,
 		SudoPassword: req.SudoPassword, WGEndpoint: req.WGEndpoint, ViaJump: req.ViaJump,
-		SkipWireGuard: req.SkipWireGuard, Overlay: req.Overlay,
+		SkipWireGuard: req.SkipWireGuard, Overlay: req.Overlay, PQCPolicy: req.PQCPolicy,
 	})
 	if err != nil {
 		// Surface the failed job so the UI can show which step failed.

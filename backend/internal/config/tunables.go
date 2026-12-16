@@ -90,6 +90,9 @@ type Tunables struct {
 	ActivityRetention time.Duration
 	UpdateChannelURL  string
 	LogLevel          string
+
+	// Security
+	PQCMode string
 }
 
 // SettingKind says how a setting's text is parsed and which control edits it.
@@ -146,6 +149,7 @@ const (
 	GroupRetention    = "maintenance.retention"
 	GroupUpdates      = "maintenance.updates"
 	GroupDiagnostics  = "maintenance.diagnostics"
+	GroupPQC          = "security.pqc"
 )
 
 var (
@@ -303,6 +307,14 @@ var SettingDefs = []SettingDef{
 	{Key: "log.level", Default: "info", Field: "LogLevel", Env: "PROV_LOG_LEVEL", Group: GroupDiagnostics,
 		Label: "Log level", Kind: KindEnum, Options: []string{"debug", "info", "warn", "error"},
 		Help: "The backend's log detail. Applies at once; debug is noisy."},
+
+	// Security
+	{Key: "security.pqc_mode", Default: "off", Field: "PQCMode", Env: "PROV_PQC_MODE", Group: GroupPQC,
+		Label: "Post-quantum key exchange", Kind: KindEnum, Options: []string{"off", "prefer", "require"},
+		Help: "Hybrid ML-KEM key exchange for Provenance's SSH connections, the jump host and the OpenVPN overlay. " +
+			"Prefer uses it wherever the other end supports it and falls back to classical. Require refuses any " +
+			"host or jump host that cannot use it, which takes hosts older than OpenSSH 9.9 offline; check the " +
+			"readiness list before choosing it. Each host's own sshd and overlay key are set per host."},
 }
 
 // SettingDefByKey returns the definition for a key.

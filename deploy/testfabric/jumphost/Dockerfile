@@ -11,42 +11,51 @@ RUN git clone --depth=1 https://git.zx2c4.com/wireguard-go /src \
  && make -C /src
 # Produces /src/wireguard-go
 
-FROM ubuntu:22.04
+# Debian 13 (trixie): OpenSSH 10.0, OpenSSL 3.5, OpenVPN 2.6.14.
+#
+# This was Ubuntu 22.04 (OpenSSH 8.9, OpenSSL 3.0), which ruled out post-quantum
+# key exchange on the one hop every connection takes: Go's SSH client speaks only
+# the ML-KEM hybrid (mlkem768x25519-sha256, OpenSSH 9.9+), not 8.9's sntrup761, so
+# backend -> jump host was classical whatever the managed host could do; and an
+# OpenVPN server on OpenSSL 3.0 cannot even parse the hybrid TLS group names --
+# openvpn exits at start. Debian 13 also matches the managed hosts most deployments
+# run, and carries OpenVPN 2.6 in the main archive (Ubuntu 22.04 needed backports
+# for the TLS-exporter key derivation a FIPS client requires).
+FROM debian:13-slim
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       openssh-server \
+      openssh-client \
       wireguard-tools \
       openvpn \
+      openssl \
       iproute2 \
       iptables \
+      procps \
       sudo \
       ca-certificates \
       curl \
  && rm -rf /var/lib/apt/lists/*
 
-# OpenVPN 2.6, from backports, and asserted rather than assumed.
+# Asserted rather than assumed: the build FAILS if the base image ever stops
+# providing what this jump host is for. An image that quietly shipped without them
+# is how the OpenVPN 2.5 / FIPS breakage below went unnoticed.
 #
-# Ubuntu 22.04 ships 2.5, which derives data-channel keys with the TLS 1.0 PRF. A
-# FIPS-mode managed host is forbidden from using it, and 2.6's replacement (the TLS
-# Exporter) has to be supported by BOTH ends -- so a FIPS host connecting to a 2.5
-# server completes the TLS handshake, receives its overlay address, and then carries
-# nothing:
-#
-#   TLS Error: PRF calculation failed ... the policy does not allow it (e.g. running in
-#   FIPS mode). The peer did not announce support for the modern TLS Export feature
-#
-# The tunnel device sits there with the right address while the server logs an
-# inactivity timeout every two minutes, and every visible symptom is on the managed
-# host. The final awk is the point of this block: it fails the BUILD if the installed
-# openvpn is still older than 2.6, because an image that quietly shipped 2.5 is exactly
-# how this was missed.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends -t jammy-backports openvpn \
- && rm -rf /var/lib/apt/lists/* \
+#   * OpenVPN 2.6 or newer. Up to 2.5 OpenVPN derives data-channel keys with the TLS
+#     1.0 PRF, which a FIPS-mode managed host is forbidden from using; 2.6's TLS
+#     Exporter has to be supported by BOTH ends, so a FIPS host against a 2.5 server
+#     completes the handshake, receives its address, and then carries nothing:
+#       TLS Error: PRF calculation failed ... the policy does not allow it
+#   * OpenSSH with mlkem768x25519-sha256 (post-quantum key exchange for every
+#     connection through here).
+#   * OpenSSL 3.5 or newer (the ML-KEM hybrid TLS groups for the OpenVPN overlay).
+RUN openvpn --version | head -1 \
  && openvpn --version | head -1 \
- && openvpn --version | head -1 \
-      | awk '{split($2,v,"."); exit !(v[1]>2 || (v[1]==2 && v[2]>=6))}'
+      | awk '{split($2,v,"."); exit !(v[1]>2 || (v[1]==2 && v[2]>=6))}' \
+ && ssh -Q kex | grep -qx 'mlkem768x25519-sha256' \
+ && openssl version \
+ && openssl version | awk '{split($2,v,"."); exit !(v[1]>3 || (v[1]==3 && v[2]>=5))}'
 
 COPY --from=wgbuild /src/wireguard-go /usr/local/bin/wireguard-go
 

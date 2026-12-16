@@ -67,6 +67,16 @@ func (s *Service) enrollCertOverlay(
 		return "", err
 	}
 	step("configure_host_overlay", "ok", detail)
+	// Which TLS groups the host's client ended up with, for the post-quantum report.
+	if s.pqc != nil {
+		state := "classical-groups"
+		if strings.Contains(detail, "ML-KEM hybrid TLS groups") {
+			state = "hybrid-groups"
+		}
+		if err := s.store.SetHostOverlayState(ctx, host.ID, state); err != nil {
+			s.log.Warn("record overlay post-quantum state", "host", host.Hostname, "err", err)
+		}
+	}
 
 	// 3) Prove the tunnel end to end, from the jump host to the overlay address. Both
 	//    ends reporting healthy is not the same as a data plane: the host can hold a

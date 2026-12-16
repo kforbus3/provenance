@@ -14,7 +14,8 @@ with the module loaded (kernel) without changes.
   ┌──────────┐    ssh :22     ┌──────────┐   wg0 (10.100.0.0/24)   ┌──────────────┐
   │ backend  │ ─────────────▶ │ jumphost │ ───────────────────────▶│ host-ubuntu  │ 10.100.0.21
   │ (Go)     │   ProxyJump    │  (hub)   │        userspace        │ host-rocky   │ 10.100.0.22
-  └──────────┘                └──────────┘        WireGuard        └──────────────┘
+  └──────────┘                └──────────┘        WireGuard        │ host-debian  │ 10.100.0.23
+                                                                   └──────────────┘
        fleet docker bridge (172.30.0.0/16)
 ```
 
@@ -23,15 +24,22 @@ with the module loaded (kernel) without changes.
   `ProxyJump` to reach the managed hosts over the WireGuard overlay.
 - **jumphost** is the WireGuard **hub**. It listens on UDP `51820` and peers
   with every managed host.
-- **host-ubuntu** / **host-rocky** are WireGuard **spokes**. Each peers only
+- **host-ubuntu** / **host-rocky** / **host-debian** are WireGuard **spokes**. Each peers only
   with the hub and is reachable from the jump host at its `10.100.0.x` overlay
   address.
 
 | Node          | Docker IP (fleet) | WireGuard IP (wg0) | Base image      |
 | ------------- | ----------------- | ------------------ | --------------- |
-| jumphost      | 172.30.0.10       | 10.100.0.1         | ubuntu:22.04    |
+| jumphost      | 172.30.0.10       | 10.100.0.1         | debian:13-slim  |
 | host-ubuntu   | 172.30.0.21       | 10.100.0.21        | ubuntu:22.04    |
 | host-rocky    | 172.30.0.22       | 10.100.0.22        | rockylinux:9    |
+| host-debian   | 172.30.0.23       | 10.100.0.23        | debian:13       |
+
+The three managed hosts span the post-quantum range (see
+[docs/post-quantum.md](../../docs/post-quantum.md)): **host-debian** (OpenSSH 10.0,
+OpenSSL 3.5) can go all the way to the Require policy; **host-ubuntu** (OpenSSH 8.9,
+OpenSSL 3.0) and **host-rocky** (OpenSSH 8.7) cannot, which is what makes the readiness list
+show both sides.
 
 ## Kernel-first, userspace fallback
 

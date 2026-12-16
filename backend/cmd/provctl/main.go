@@ -361,10 +361,24 @@ func run(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
+		withPSK := 0
 		for _, p := range peers {
-			fmt.Printf("# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n\n", p.Hostname, p.PublicKey, p.Address)
+			// A host with a post-quantum pre-shared key only completes a handshake with a
+			// hub that has the same key, so a rebuild that dropped it would strand exactly
+			// the hosts that were hardened. A key that cannot be opened is a hard error for
+			// the same reason, not a peer emitted without it.
+			psk := ""
+			if p.PSKSealed != "" {
+				raw, oerr := secretbox.Open(cfg.CAKeyPassphrase, p.PSKSealed)
+				if oerr != nil {
+					return fmt.Errorf("%s: cannot open its WireGuard pre-shared key (wrong PROV_CA_PASSPHRASE?): %w", p.Hostname, oerr)
+				}
+				psk = fmt.Sprintf("PresharedKey = %s\n", raw)
+				withPSK++
+			}
+			fmt.Printf("# %s\n[Peer]\nPublicKey = %s\n%sAllowedIPs = %s/32\n\n", p.Hostname, p.PublicKey, psk, p.Address)
 		}
-		fmt.Fprintf(os.Stderr, "emitted %d overlay peer(s)\n", len(peers))
+		fmt.Fprintf(os.Stderr, "emitted %d overlay peer(s), %d with a post-quantum pre-shared key\n", len(peers), withPSK)
 
 	case "fips":
 		sub := ""
@@ -642,8 +656,41 @@ func fipsReseal(st *store.Store, cfg *config.Config) error {
 		fmt.Printf("  %-22s skipped (%v)\n", "vault entries", verr)
 	}
 
+	pn, err := resealWGPSKs(ctx, st, cfg.CAKeyPassphrase)
+	if err := report("WireGuard PSKs", pn, err); err != nil {
+		return err
+	}
+
 	fmt.Printf("Done — %d secret(s) upgraded to PBKDF2. Run `provctl fips check` to confirm readiness.\n", total)
 	return nil
+}
+
+// resealWGPSKs re-seals the overlay's post-quantum pre-shared keys (host_pqc) to the
+// current envelope. Each is swapped only if it is still the value that was read, so
+// a key an apply replaced meanwhile is left alone rather than overwritten.
+func resealWGPSKs(ctx context.Context, st *store.Store, passphrase []byte) (int, error) {
+	sealed, err := st.SealedWGPSKs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for id, v := range sealed {
+		out, changed, rerr := secretbox.ResealString(passphrase, v)
+		if rerr != nil {
+			return n, fmt.Errorf("host %s: %w", id, rerr)
+		}
+		if !changed {
+			continue
+		}
+		ok, uerr := st.ReplaceSealedWGPSK(ctx, id, v, out)
+		if uerr != nil {
+			return n, fmt.Errorf("host %s: %w", id, uerr)
+		}
+		if ok {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // vaultRekey rotates the vault master passphrase, re-encrypting every locally-sealed

@@ -27,6 +27,8 @@ type Gateway struct {
 	issuer   *identity.Issuer
 	hostKeys *hostKeyVerifier
 	profile  cryptoprofile.Profile
+	// kex records what each connection actually negotiated (see pqc.go).
+	kex kexLog
 }
 
 // New constructs a Gateway. st backs the persistent SSH host-key pin store (survives
@@ -43,8 +45,11 @@ func New(cfg *config.Config, log *slog.Logger, vault *identity.Vault, issuer *id
 // returns it, so every dial routes through the FIPS-approved suite in FIPS mode
 // and is unchanged (default negotiation) otherwise. Every ssh.ClientConfig in this
 // file is wrapped with this.
+//
+// It also applies the post-quantum mode, read live at the moment of the dial: prefer
+// puts the ML-KEM hybrid first (FIPS included), require offers nothing else.
 func (g *Gateway) pin(c *ssh.ClientConfig) *ssh.ClientConfig {
-	g.profile.ApplySSHClientConfig(c)
+	g.profile.ApplySSHClientConfigPQC(c, g.PQCMode())
 	return c
 }
 
@@ -133,7 +138,7 @@ func (g *Gateway) dialWithSigners(ctx context.Context, jumpSigner, hostSigner ss
 		HostKeyCallback: hostKeyCB,
 		Timeout:         10 * time.Second,
 	})
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, hostCfg)
+	ncc, chans, reqs, err := g.handshake(tunnel, target, hostCfg)
 	if err != nil {
 		_ = tunnel.Close()
 		_ = jumpClient.Close()
@@ -259,7 +264,7 @@ func (g *Gateway) DialDirectPassword(ctx context.Context, addr string, port int,
 	if err != nil {
 		return nil, fmt.Errorf("dial %s:%d: %w", addr, port, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	ncc, chans, reqs, err := g.handshake(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ssh password auth to %s: %w", addr, err)
@@ -295,7 +300,7 @@ func (g *Gateway) DialPasswordViaJump(ctx context.Context, sessionID, host strin
 		_ = jumpClient.Close()
 		return nil, fmt.Errorf("tunnel to %s via jump: %w", target, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.pin(&ssh.ClientConfig{
+	ncc, chans, reqs, err := g.handshake(tunnel, target, g.pin(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.Password(password)},
 		HostKeyCallback: g.hostKeyCallback(),
@@ -340,7 +345,7 @@ func (g *Gateway) DialSystemAuthViaJump(ctx context.Context, hostID uuid.UUID, h
 		_ = jumpClient.Close()
 		return nil, fmt.Errorf("tunnel to %s via jump: %w", target, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.pin(&ssh.ClientConfig{
+	ncc, chans, reqs, err := g.handshake(tunnel, target, g.pin(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{auth},
 		HostKeyCallback: g.hostKeyCallback(),
@@ -377,7 +382,7 @@ func (g *Gateway) DialDirectAuth(ctx context.Context, addr string, port int, use
 	if err != nil {
 		return nil, fmt.Errorf("dial %s:%d: %w", addr, port, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	ncc, chans, reqs, err := g.handshake(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ssh auth to %s: %w", addr, err)
@@ -413,7 +418,7 @@ func (g *Gateway) DialAuthViaJump(ctx context.Context, sessionID, host string, p
 		_ = jumpClient.Close()
 		return nil, fmt.Errorf("tunnel to %s via jump: %w", target, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.pin(&ssh.ClientConfig{
+	ncc, chans, reqs, err := g.handshake(tunnel, target, g.pin(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{auth},
 		HostKeyCallback: g.hostKeyCallback(),
@@ -486,7 +491,7 @@ func (g *Gateway) DialKeyViaJump(ctx context.Context, sessionID, host string, po
 		_ = jumpClient.Close()
 		return nil, fmt.Errorf("tunnel to %s via jump: %w", target, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.pin(&ssh.ClientConfig{
+	ncc, chans, reqs, err := g.handshake(tunnel, target, g.pin(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: g.hostKeyCallback(),
@@ -584,7 +589,7 @@ func (g *Gateway) DialDirect(ctx context.Context, sessionID, addr string, port i
 	if err != nil {
 		return nil, fmt.Errorf("dial %s:%d: %w", addr, port, err)
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	ncc, chans, reqs, err := g.handshake(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ssh handshake with %s: %w", addr, err)

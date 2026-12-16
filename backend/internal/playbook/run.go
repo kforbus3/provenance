@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kforbus3/provenance/backend/internal/credinject"
+	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
 	"github.com/kforbus3/provenance/backend/internal/models"
 	"github.com/kforbus3/provenance/backend/internal/notify"
 	princ "github.com/kforbus3/provenance/backend/internal/principals"
@@ -138,6 +139,9 @@ type runRequest struct {
 	// bypass. A host with no pin yet is simply absent — the runner accepts its key on
 	// first contact (accept-new) and refuses any later change for the rest of the run.
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// PQCMode is Provenance's post-quantum mode; under require the runner's OpenSSH
+	// offers only the hybrid key exchanges, like the backend's own gateway.
+	PQCMode string `json:"pqcMode"`
 }
 
 // hostAddress picks the address reachable through the jump host: the WireGuard
@@ -306,6 +310,7 @@ func (s *Service) Run(parent context.Context, runID uuid.UUID, content string, h
 		Hosts:       rhosts,
 		JumpHost:    s.cfg.JumpHost,
 		JumpUser:    s.cfg.JumpUser,
+		PQCMode:     string(cryptoprofile.ModeOrOff(s.cfg.Live().PQCMode)),
 		CheckMode:   checkMode,
 		Become:      true,
 		TimeoutSecs: int(timeout.Seconds()) - 30,
