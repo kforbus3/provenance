@@ -1,12 +1,14 @@
 package sshgw
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
@@ -155,4 +157,50 @@ func (g *Gateway) dialJumpOnce(cfg *ssh.ClientConfig) (*ssh.Client, error) {
 		return nil, err
 	}
 	return ssh.NewClient(ncc, chans, reqs), nil
+}
+
+// ProbeHostKEX opens a system-credential connection to a managed host through the
+// jump host, offering the host ONLY the given key exchanges, and returns what was
+// negotiated. Nothing is run; the connection is closed at once.
+//
+// It is how an apply proves what a host's sshd will now accept rather than what its
+// config file says. A host set to require is only proved by both halves: a
+// hybrid-only offer succeeding AND a classical-only offer being refused. The second
+// half is the one a config check cannot give -- a drop-in that another file
+// overrides parses, validates and enforces nothing.
+func (g *Gateway) ProbeHostKEX(ctx context.Context, hostID uuid.UUID, host string, port int, user string, kex []string) (string, error) {
+	if g.issuer == nil {
+		return "", fmt.Errorf("gateway issuer unavailable")
+	}
+	signer, err := g.issuer.SystemSigner(ctx, g.issuer.SystemHostPrincipals(hostID), 10*time.Minute)
+	if err != nil {
+		return "", err
+	}
+	jumpClient, err := g.DialJumpWithSigner(ctx, signer)
+	if err != nil {
+		return "", err
+	}
+	defer jumpClient.Close()
+	target := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	tunnel, err := jumpClient.DialContext(ctx, "tcp", target)
+	if err != nil {
+		return "", fmt.Errorf("tunnel to %s via jump: %w", target, err)
+	}
+	cfg := g.pin(&ssh.ClientConfig{
+		User:            user,
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: g.hostKeyCallback(),
+		Timeout:         15 * time.Second,
+	})
+	cfg.KeyExchanges = kex
+	// Not g.handshake: a deliberately classical probe must not overwrite what the
+	// readiness report shows for this host's real sessions.
+	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, cfg)
+	if err != nil {
+		_ = tunnel.Close()
+		return "", err
+	}
+	c := ssh.NewClient(ncc, chans, reqs)
+	defer c.Close()
+	return NegotiatedKEX(ncc), nil
 }

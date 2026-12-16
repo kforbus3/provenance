@@ -161,6 +161,9 @@ type WGPeer struct {
 	Hostname  string
 	PublicKey string
 	Address   string
+	// PSKSealed is the peer's sealed WireGuard pre-shared key ("" = none). A hub
+	// rebuilt without it cannot complete a handshake with a host that has one.
+	PSKSealed string
 }
 
 // ListWGPeers returns the overlay peers (hosts with both a WireGuard address and a
@@ -168,10 +171,11 @@ type WGPeer struct {
 // database — used for standby-jump-host failover.
 func (s *Store) ListWGPeers(ctx context.Context) ([]WGPeer, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT hostname, wg_public_key, host(wg_address)
-		FROM hosts
-		WHERE wg_address IS NOT NULL AND wg_public_key <> ''
-		ORDER BY hostname`)
+		SELECT h.hostname, h.wg_public_key, host(h.wg_address), COALESCE(p.wg_psk_sealed, '')
+		FROM hosts h
+		LEFT JOIN host_pqc p ON p.host_id = h.id
+		WHERE h.wg_address IS NOT NULL AND h.wg_public_key <> ''
+		ORDER BY h.hostname`)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +183,7 @@ func (s *Store) ListWGPeers(ctx context.Context) ([]WGPeer, error) {
 	var out []WGPeer
 	for rows.Next() {
 		var p WGPeer
-		if err := rows.Scan(&p.Hostname, &p.PublicKey, &p.Address); err != nil {
+		if err := rows.Scan(&p.Hostname, &p.PublicKey, &p.Address, &p.PSKSealed); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
