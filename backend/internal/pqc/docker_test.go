@@ -35,15 +35,31 @@ func needDocker(t *testing.T) {
 	}
 }
 
+// testImage builds (once; Docker caches it) a small image on base with the real
+// packages the scripts drive: OpenSSH, WireGuard tools, iproute2, ping. Installing
+// them per container made every test spend minutes in apt.
+func testImage(t *testing.T, base string) string {
+	t.Helper()
+	tag := "prov-pqc-test:" + strings.ReplaceAll(base, ":", "-")
+	df := "FROM " + base + "\nRUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
+		"openssh-server openssh-client wireguard-tools iproute2 iputils-ping procps >/dev/null && " +
+		"rm -rf /var/lib/apt/lists/* && mkdir -p /run/sshd && ssh-keygen -A\n"
+	cmd := exec.Command("docker", "build", "-q", "-t", tag, "-")
+	cmd.Stdin = strings.NewReader(df)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v: %s", tag, err, out)
+	}
+	return tag
+}
+
 // startBox starts a container running a real sshd (in the background, the way the
 // test fabric runs it) with wireguard-tools available.
-func startBox(t *testing.T, image string) *box {
+func startBox(t *testing.T, base string) *box {
 	t.Helper()
+	image := testImage(t, base)
 	name := fmt.Sprintf("prov-pqc-test-%d", time.Now().UnixNano())
 	run := exec.Command("docker", "run", "-d", "--rm", "--name", name, image, "sh", "-c",
-		"apt-get update -qq >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "+
-			"openssh-server openssh-client procps >/dev/null 2>&1 && mkdir -p /run/sshd && ssh-keygen -A >/dev/null "+
-			"&& /usr/sbin/sshd && touch /ready && sleep infinity")
+		"/usr/sbin/sshd && touch /ready && sleep infinity")
 	if out, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("docker run: %v: %s", err, out)
 	}
@@ -107,7 +123,8 @@ func waitState(t *testing.T, b *box, token, leave string) Status {
 	deadline := time.Now().Add(90 * time.Second)
 	for {
 		st := ParseStatus(b.sh(ss))
-		if st.State != leave && st.State != "missing" {
+		// "failed" is transient: the revert is still running.
+		if st.State != leave && st.State != "missing" && st.State != StateFailed {
 			return st
 		}
 		if time.Now().After(deadline) {
