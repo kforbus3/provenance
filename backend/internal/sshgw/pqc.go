@@ -126,7 +126,10 @@ func (g *Gateway) kexErr(addr string, cfg *ssh.ClientConfig, err error, jump boo
 	if err == nil || !strings.Contains(err.Error(), "no common algorithm for key exchange") {
 		return err
 	}
-	offeredOnlyPQ := cfg != nil && len(cfg.KeyExchanges) > 0
+	if cfg == nil || len(cfg.KeyExchanges) == 0 {
+		return err
+	}
+	offeredOnlyPQ := true
 	for _, k := range cfg.KeyExchanges {
 		if !cryptoprofile.IsPQKex(k) {
 			offeredOnlyPQ = false

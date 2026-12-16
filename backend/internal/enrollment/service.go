@@ -417,6 +417,15 @@ func (s *Service) Enroll(ctx context.Context, sessionID uuid.UUID, host *models.
 		if ov == nil {
 			return fail("configure_overlay", fmt.Errorf("overlay %q is not available on this deployment", effOverlay))
 		}
+		// A client that will speak only hybrid TLS groups needs a server that offers
+		// them, and the jump host's server follows Provenance's own mode. Said here,
+		// before anything is provisioned, rather than as a tunnel that never comes up.
+		if s.pqc != nil && s.pqc.EffectiveMode(ctx, host.ID) == cryptoprofile.PQCRequire && s.pqc.Mode() == cryptoprofile.PQCOff {
+			return fail("configure_overlay", fmt.Errorf("this host's post-quantum policy is require, but Provenance's own "+
+				"mode is off, so the jump host's OpenVPN server offers classical groups only and the tunnel could never "+
+				"come up. Set Provenance's mode to prefer (Settings > Infrastructure > Post-quantum cryptography), or "+
+				"choose prefer for this host"))
+		}
 		if params.SkipWireGuard {
 			step("configure_host_overlay", "skipped",
 				"host is directly reachable from the jump host — no overlay")

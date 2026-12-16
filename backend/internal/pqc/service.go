@@ -115,6 +115,8 @@ func Eligible(h *models.Host) error {
 			"the policy needs an enrolled host Provenance can sudo on", h.Hostname)
 	case !h.Enrolled:
 		return fmt.Errorf("%s is not enrolled", h.Hostname)
+	case h.Inventory != nil && strings.Contains(strings.ToLower(h.Inventory.OSName), "windows"):
+		return fmt.Errorf("%s runs Windows; post-quantum policy is set on Linux hosts' OpenSSH", h.Hostname)
 	}
 	return nil
 }

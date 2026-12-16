@@ -93,6 +93,7 @@ func (s *Service) Readiness(ctx context.Context) (*Readiness, error) {
 		model := &models.Host{
 			ID: row.HostID, Hostname: row.Hostname, Enrolled: row.Enrolled, Protocol: row.Protocol,
 			AuthMethod: row.AuthMethod, Options: models.HostOptions{DeviceType: row.DeviceType},
+			Inventory: &models.HostInventory{OSName: row.OSName},
 		}
 		if err := Eligible(model); err != nil {
 			h.Reason = err.Error()
