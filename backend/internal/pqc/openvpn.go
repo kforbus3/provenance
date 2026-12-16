@@ -57,10 +57,15 @@ sync_units() {
   done
   return 0
 }
+# systemd only if it is actually running. "is-enabled" answers from the unit files
+# alone, so on a host (or container) where systemd is installed but not PID 1 it says
+# enabled -- enrollment's failed "enable --now" leaves the symlink -- and the
+# restart it leads to then fails with "System has not been booted with systemd".
+systemd_up() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; }
 restart_client() {
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet openvpn-client@prov-overlay 2>/dev/null; then
+  if systemd_up && systemctl is-enabled --quiet openvpn-client@prov-overlay 2>/dev/null; then
     systemctl restart openvpn-client@prov-overlay
-  elif command -v systemctl >/dev/null 2>&1 && systemctl is-enabled --quiet openvpn@prov-overlay 2>/dev/null; then
+  elif systemd_up && systemctl is-enabled --quiet openvpn@prov-overlay 2>/dev/null; then
     systemctl restart openvpn@prov-overlay
   else
     for _p in $(pgrep -x openvpn 2>/dev/null); do

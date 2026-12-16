@@ -991,6 +991,13 @@ func (s *Service) retireJumpPeer(ctx context.Context, host *models.Host, jumpCli
 		*notes = append(*notes, "could not clear the stored public key: "+err.Error())
 		*degraded = true
 	}
+	// Its post-quantum pre-shared key goes with it, for the same reason: a standby
+	// hub rebuilt from Postgres must not restore a key for a peer that is gone.
+	if s.pqc != nil {
+		if err := s.store.SetHostWGPSK(ctx, host.ID, "", ""); err != nil {
+			*notes = append(*notes, "could not clear the stored pre-shared key: "+err.Error())
+		}
+	}
 }
 
 // hasOverlayState reports whether a host has been on the overlay before — a completed

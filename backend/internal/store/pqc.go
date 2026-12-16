@@ -288,3 +288,13 @@ func (s *Store) GetHostWGPublicKey(ctx context.Context, hostID uuid.UUID) (strin
 	err := s.pool.QueryRow(ctx, `SELECT wg_public_key FROM hosts WHERE id=$1`, hostID).Scan(&k)
 	return k, err
 }
+
+// SetHostOverlayState records what the host's overlay tunnel has, post-quantum-wise
+// ("psk", "none", "hybrid-groups", "classical-groups").
+func (s *Store) SetHostOverlayState(ctx context.Context, hostID uuid.UUID, state string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO host_pqc (host_id, overlay_state) VALUES ($1, $2)
+		ON CONFLICT (host_id) DO UPDATE SET overlay_state = EXCLUDED.overlay_state, updated_at = now()`,
+		hostID, state)
+	return err
+}

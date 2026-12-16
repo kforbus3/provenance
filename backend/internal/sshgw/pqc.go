@@ -139,9 +139,9 @@ func (g *Gateway) kexErr(addr string, cfg *ssh.ClientConfig, err error, jump boo
 	if jump {
 		what = "the jump host (" + addr + ")"
 	}
-	return fmt.Errorf("%w: post-quantum key exchange is required (Settings > Security > Post-quantum "+
-		"key exchange = require) and %s does not offer %s. It needs OpenSSH 9.9 or newer (Debian 13 "+
-		"ships 10.0); upgrade it, or set the mode to prefer", err, what, cryptoprofile.KexMLKEM768X25519)
+	return fmt.Errorf("%w: post-quantum key exchange is required (Settings > Infrastructure > Post-quantum "+
+		"cryptography = Require) and %s does not offer %s. It needs OpenSSH 9.9 or newer (Debian 13 "+
+		"ships 10.0); upgrade it, or set the mode to Prefer", err, what, cryptoprofile.KexMLKEM768X25519)
 }
 
 // dialJumpOnce is ssh.Dial for the jump host, through handshakeAs so the jump hop's

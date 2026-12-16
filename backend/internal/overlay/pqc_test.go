@@ -56,7 +56,7 @@ func TestPreferAndRequireRenderHybridGroups(t *testing.T) {
 
 // runGuard runs the guard against a fake openvpn reporting libVersion, on a config
 // file holding conf, and returns the output, exit error and resulting file.
-func runGuard(t *testing.T, required bool, libVersion, conf string) (string, error, string) {
+func runGuard(t *testing.T, required bool, libVersion, conf string) (out, file string, err error) {
 	t.Helper()
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "openvpn")
@@ -64,16 +64,16 @@ func runGuard(t *testing.T, required bool, libVersion, conf string) (string, err
 		"echo 'library versions: OpenSSL "+libVersion+" 1 Jul 2025, LZO 2.10'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(dir, "client.ovpn")
-	if err := os.WriteFile(file, []byte(conf), 0o600); err != nil {
+	path := filepath.Join(dir, "client.ovpn")
+	if err := os.WriteFile(path, []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	check, fallback := PQGroupsGuard(required)
-	cmd := exec.Command("sh", "-c", "set -e\n"+check+fallback(file)+"echo GUARD_DONE\n")
+	cmd := exec.Command("sh", "-c", "set -e\n"+check+fallback(path)+"echo GUARD_DONE\n")
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
-	out, err := cmd.CombinedOutput()
-	got, _ := os.ReadFile(file)
-	return string(out), err, string(got)
+	b, err := cmd.CombinedOutput()
+	got, _ := os.ReadFile(path)
+	return string(b), string(got), err
 }
 
 // The failure the guard exists for: OpenSSL older than 3.5 does not skip a group
@@ -82,7 +82,7 @@ func runGuard(t *testing.T, required bool, libVersion, conf string) (string, err
 // classical groups instead of taking the tunnel down.
 func TestGuardFallsBackOnOldOpenSSL(t *testing.T) {
 	conf := modeCfg("prefer", false).ClientConfigFor("jump:1194", cryptoprofile.PQCPrefer)
-	out, err, got := runGuard(t, false, "3.0.22", conf)
+	out, got, err := runGuard(t, false, "3.0.22", conf)
 	if err != nil || !strings.Contains(out, "OVPN_PQ_FALLBACK=OpenSSL 3.0") || !strings.Contains(out, "GUARD_DONE") {
 		t.Fatalf("fallback did not happen: %v\n%s", err, out)
 	}
@@ -94,7 +94,7 @@ func TestGuardFallsBackOnOldOpenSSL(t *testing.T) {
 // require cannot fall back: it stops before anything else runs.
 func TestGuardRefusesRequireOnOldOpenSSL(t *testing.T) {
 	conf := modeCfg("prefer", false).ClientConfigFor("jump:1194", cryptoprofile.PQCRequire)
-	out, err, _ := runGuard(t, true, "3.0.22", conf)
+	out, _, err := runGuard(t, true, "3.0.22", conf)
 	if err == nil || !strings.Contains(out, "OVPN_PQ_UNSUPPORTED=OpenSSL 3.0") || strings.Contains(out, "GUARD_DONE") {
 		t.Fatalf("require on OpenSSL 3.0 was not refused: %v\n%s", err, out)
 	}
@@ -103,7 +103,7 @@ func TestGuardRefusesRequireOnOldOpenSSL(t *testing.T) {
 func TestGuardKeepsHybridGroupsOnOpenSSL35(t *testing.T) {
 	for _, v := range []string{"3.5.10", "3.6.0", "3.10.1", "4.0.0"} {
 		conf := modeCfg("prefer", false).ClientConfigFor("jump:1194", cryptoprofile.PQCPrefer)
-		out, err, got := runGuard(t, false, v, conf)
+		out, got, err := runGuard(t, false, v, conf)
 		if err != nil || !strings.Contains(out, "OVPN_PQ_GROUPS") || !strings.Contains(got, "X25519MLKEM768") {
 			t.Errorf("OpenSSL %s: %v\n%s", v, err, out)
 		}

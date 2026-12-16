@@ -487,12 +487,18 @@ func (s *Service) Apply(ctx context.Context, h *models.Host, opts ApplyOptions) 
 
 func (s *Service) apply(ctx context.Context, h *models.Host, opts ApplyOptions) (*ApplyResult, error) {
 
-	if !opts.KeepPolicy {
-		if err := s.st.SetHostPQCPolicy(ctx, h.ID, strings.ToLower(opts.Policy)); err != nil {
-			return nil, fmt.Errorf("record policy: %w", err)
-		}
+	// The policy asked for is recorded only once it has been applied. A refused one
+	// (a host whose OpenSSH cannot do it, a change that could not be verified) must
+	// not stick: it would leave the host's recorded policy something it does not
+	// have, and every later enrollment and overlay render would follow it.
+	policy := strings.ToLower(strings.TrimSpace(opts.Policy))
+	mode := s.Mode()
+	switch {
+	case opts.KeepPolicy:
+		mode = s.EffectiveMode(ctx, h.ID)
+	case policy != "":
+		mode = cryptoprofile.ModeOrOff(policy)
 	}
-	mode := s.EffectiveMode(ctx, h.ID)
 	res := &ApplyResult{Host: h.Hostname, Policy: opts.Policy, Effective: string(mode), Steps: []string{}, Warnings: []string{}}
 	step := func(f string, a ...any) { res.Steps = append(res.Steps, fmt.Sprintf(f, a...)) }
 	fail := func(err error) (*ApplyResult, error) {
@@ -532,8 +538,13 @@ func (s *Service) apply(ctx context.Context, h *models.Host, opts ApplyOptions) 
 	}
 
 	// 1) sshd.
-	if err := s.applySSHD(ctx, h, host, mode, capable, res); err != nil {
+	if err := s.applySSHD(ctx, h, host, mode, capable, probe.Ours, res); err != nil {
 		return fail(err)
+	}
+	if res.SSHDKex != "" {
+		_ = s.st.RecordHostPQCProbe(ctx, h.ID, store.PQCProbe{
+			OpenSSHVersion: probe.OpenSSH, OpenSSLVersion: probe.OpenSSL, SSHDKex: res.SSHDKex, MLKEMCapable: &capable,
+		})
 	}
 
 	// 2) The overlay.
@@ -541,12 +552,19 @@ func (s *Service) apply(ctx context.Context, h *models.Host, opts ApplyOptions) 
 	if !opts.SkipOverlay {
 		st, err := s.applyOverlay(ctx, h, host, mode, probe, res)
 		if err != nil {
-			return fail(err)
+			// sshd's half is already committed and stays (it was verified on its own);
+			// say so, rather than leaving the record implying nothing changed.
+			return fail(fmt.Errorf("sshd was set to %s, but the overlay was left as it was: %w", mode, err))
 		}
 		overlayState = st
 		res.Overlay = st
 	}
 
+	if !opts.KeepPolicy {
+		if err := s.st.SetHostPQCPolicy(ctx, h.ID, policy); err != nil {
+			res.Warnings = append(res.Warnings, "applied, but recording the policy failed: "+err.Error())
+		}
+	}
 	if err := s.st.RecordHostPQCApply(ctx, h.ID, store.PQCApplyRecord{
 		Applied: string(mode), Steps: res.Steps, OverlayState: overlayState,
 	}); err != nil {
@@ -555,7 +573,7 @@ func (s *Service) apply(ctx context.Context, h *models.Host, opts ApplyOptions) 
 	return res, nil
 }
 
-func (s *Service) applySSHD(ctx context.Context, h *models.Host, host *target, mode cryptoprofile.PQCMode, capable bool, res *ApplyResult) error {
+func (s *Service) applySSHD(ctx context.Context, h *models.Host, host *target, mode cryptoprofile.PQCMode, capable, hadOurs bool, res *ApplyResult) error {
 	step := func(f string, a ...any) { res.Steps = append(res.Steps, fmt.Sprintf(f, a...)) }
 	token := newToken("sshd")
 	backup, change := SSHDChange(token, mode, s.Window)
@@ -573,6 +591,8 @@ func (s *Service) applySSHD(ctx context.Context, h *models.Host, host *target, m
 	eff := Marker(st.ApplyLog, "PQC_SSHD_EFFECTIVE")
 	res.SSHDKex = eff
 	switch {
+	case HasMarker(st.ApplyLog, "PQC_SSHD_DEFAULT_OFFERS") && hadOurs:
+		step("sshd: Provenance's earlier directive removed; sshd's own default already offers ML-KEM")
 	case HasMarker(st.ApplyLog, "PQC_SSHD_DEFAULT_OFFERS"):
 		step("sshd: already offers ML-KEM by default; nothing to change")
 	case mode == cryptoprofile.PQCOff:
@@ -827,8 +847,30 @@ func (s *Service) applyOpenVPN(ctx context.Context, h *models.Host, host *target
 		return "classical-groups", nil
 	}
 	g := Marker(st.ApplyLog, "PQC_OVPN_GROUP")
+	if g == "" {
+		g = s.ovpnServerSawGroup(ctx, h)
+	}
 	step("overlay: OpenVPN reconnected with %s; negotiated %s", groups, orUnknown(g))
 	return groupState(groups), nil
+}
+
+// ovpnServerSawGroup reads which key-exchange group the jump host's OpenVPN server
+// last logged for this host's connection. OpenVPN logs the PEER's temporary key, so
+// it is the server's log, not the client's, that names the group the client used.
+// Best effort: matched by the address the host connects from, which for a host
+// behind NAT is not one Provenance knows, and then this says nothing.
+func (s *Service) ovpnServerSawGroup(ctx context.Context, h *models.Host) string {
+	addr := strings.TrimSpace(h.Address)
+	if addr == "" || strings.ContainsAny(addr, "'\"$`\\ ") {
+		return ""
+	}
+	jump := s.jumpTarget()
+	defer jump.drop()
+	out, err := jump.run(ctx, fmt.Sprintf(`grep 'Control Channel' /etc/openvpn/prov/server.log 2>/dev/null | grep -F '%s:' | tail -1 | sed -n 's/.*peer temporary key: [0-9]* bits \([A-Za-z0-9]*\).*/\1/p'`, addr))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 func groupState(groups string) string {

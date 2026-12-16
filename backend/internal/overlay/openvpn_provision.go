@@ -47,6 +47,11 @@ func (o *OpenVPN) EnsureServer(ctx context.Context, jumpRun RunFunc) (string, er
 		return "", err
 	}
 	detail := "openvpn server ready on jump host"
+	if v := markerValue(out, "OVPN_PQ_FALLBACK"); v != "" {
+		detail += " — classical TLS groups only: the jump host's " + v + " predates the ML-KEM hybrids (3.5)"
+	} else if strings.Contains(out, "OVPN_PQ_GROUPS") {
+		detail += ", offering ML-KEM hybrid TLS groups"
+	}
 	if strings.Contains(out, "OVPN_PEER_ISOLATION_FAILED") {
 		// Reached only when isolation is disabled (serverIsolationError returned nil):
 		// say so plainly rather than letting the absence go unrecorded.
@@ -156,6 +161,14 @@ func checkHostBringup(out, overlayIP string) (string, error) {
 			got, overlayIP)
 	}
 	detail := fmt.Sprintf("OpenVPN tunnel up (addr %s, observed on the host)", got)
+	// Post-quantum: say which groups the client ended up with when it was not what
+	// was asked for. A host whose OpenSSL predates 3.5 gets the classical groups
+	// rather than a client that exits at start.
+	if v := markerValue(out, "OVPN_PQ_FALLBACK"); v != "" {
+		detail += " — classical TLS groups: the host's " + v + " predates the ML-KEM hybrids (3.5)"
+	} else if strings.Contains(out, "OVPN_PQ_GROUPS") {
+		detail += ", ML-KEM hybrid TLS groups"
+	}
 	// Up now and up after a reboot are different claims, and only the second is
 	// what an operator means by "enrolled". The bring-up script falls back to a
 	// bare daemon when neither systemd unit template could be enabled — that
@@ -229,6 +242,16 @@ func remoteSuffix(out string) string {
 func diagnosis(out string) string {
 	for _, line := range strings.Split(out, "\n") {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "OVPN_DIAGNOSIS="); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// markerValue returns the value of a KEY=value line in out ("" if absent).
+func markerValue(out, key string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), key+"="); ok {
 			return strings.TrimSpace(v)
 		}
 	}
