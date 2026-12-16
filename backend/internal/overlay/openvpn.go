@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kforbus3/provenance/backend/internal/config"
+	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
 	"github.com/kforbus3/provenance/backend/internal/overlaypki"
 )
 
@@ -35,6 +36,91 @@ const provDir = "/etc/openvpn/prov"
 type OpenVPN struct {
 	cfg *config.Config
 	pki certAuthority
+	// HostPQCMode resolves the post-quantum policy a host's client config is
+	// rendered with (its own, or Provenance's mode when it has none). Nil means
+	// Provenance's mode for every host.
+	HostPQCMode func(ctx context.Context, hostID uuid.UUID) cryptoprofile.PQCMode
+}
+
+// pqcMode is Provenance's own post-quantum mode, read live.
+func (o *OpenVPN) pqcMode() cryptoprofile.PQCMode {
+	return cryptoprofile.ModeOrOff(o.cfg.Live().PQCMode)
+}
+
+// hostMode is the post-quantum policy a host's client config is rendered with.
+func (o *OpenVPN) hostMode(ctx context.Context, hostID uuid.UUID) cryptoprofile.PQCMode {
+	if o.HostPQCMode != nil {
+		return o.HostPQCMode(ctx, hostID)
+	}
+	return o.pqcMode()
+}
+
+// TLSLines is tlsLines for callers outside the package (the live re-key of a
+// host's client).
+func (o *OpenVPN) TLSLines(mode cryptoprofile.PQCMode) (versionMin, groups string) {
+	lines := strings.Split(o.tlsLines(mode), "\n")
+	return strings.TrimPrefix(lines[0], "tls-version-min "), strings.TrimPrefix(lines[1], "tls-groups ")
+}
+
+// tlsLines renders the control channel's TLS floor and key-exchange groups for a
+// mode. off is byte for byte the classical pin this overlay always had. prefer puts
+// the ML-KEM hybrids first and keeps the classical groups, so a peer whose OpenSSL
+// predates 3.5 still connects (verified: a 3.5 server listing hybrids first and an
+// OpenSSL 3.0 client negotiate P-256). require lists only hybrids, which exist only
+// in TLS 1.3, so it says 1.3 as well.
+func (o *OpenVPN) tlsLines(mode cryptoprofile.PQCMode) string {
+	groups, _ := cryptoprofile.For(o.cfg.FIPSMode).OpenVPNGroups(mode)
+	floor := "1.2"
+	if mode == cryptoprofile.PQCRequire {
+		floor = "1.3"
+	}
+	return "tls-version-min " + floor + "\ntls-groups " + groups
+}
+
+// RequiresPQGroups reports whether a rendered config asks for hybrid groups ONLY
+// (require mode): those are what cannot fall back.
+func RequiresPQGroups(conf string) bool {
+	return strings.Contains(conf, "\ntls-version-min 1.3\n") && strings.Contains(conf, "MLKEM")
+}
+
+// PQGroupsGuard is the shell fragment that stops a config naming hybrid groups from
+// reaching an OpenSSL that does not know them. It runs on the machine that will read
+// the file, against the OpenSSL openvpn is actually linked with.
+//
+// The failure it prevents is total, not partial: OpenSSL before 3.5 does not skip an
+// unknown group name, and openvpn exits at start with "Failed to set allowed TLS
+// group list". For a client that is a host that never comes back; for the server,
+// every host on the overlay. So a config that only PREFERS hybrids falls back to the
+// classical groups here, and one that REQUIRES them stops before anything is written.
+//
+// check runs before any file is written; fallback after, with the file named.
+func PQGroupsGuard(required bool) (check string, fallback func(file string) string) {
+	req := "0"
+	if required {
+		req = "1"
+	}
+	check = `_pq_ossl=$(openvpn --version 2>/dev/null | sed -n 's/.*library versions: OpenSSL \([0-9]*\)\.\([0-9]*\).*/\1.\2/p' | head -1)
+_pq_ok=0
+case "$_pq_ossl" in
+  3.[5-9]|3.[1-9][0-9]|[4-9].*|[1-9][0-9].*) _pq_ok=1 ;;
+esac
+if [ "$_pq_ok" = 0 ] && [ "` + req + `" = 1 ]; then
+  echo "OVPN_PQ_UNSUPPORTED=OpenSSL ${_pq_ossl:-unknown}"
+  exit 1
+fi
+`
+	fallback = func(file string) string {
+		return fmt.Sprintf(`if [ "$_pq_ok" = 0 ] && grep -q '^tls-groups .*MLKEM' %[1]s; then
+  sed 's/^tls-groups .*/tls-groups %[2]s/; s/^tls-version-min 1\.3$/tls-version-min 1.2/' %[1]s > %[1]s.pq-tmp
+  cat %[1]s.pq-tmp > %[1]s
+  rm -f %[1]s.pq-tmp
+  echo "OVPN_PQ_FALLBACK=OpenSSL ${_pq_ossl:-unknown}"
+elif grep -q '^tls-groups .*MLKEM' %[1]s; then
+  echo OVPN_PQ_GROUPS
+fi
+`, file, cryptoprofile.OpenVPNClassicalGroups())
+	}
+	return check, fallback
 }
 
 // certAuthority is the slice of the overlay PKI this package uses. It exists so the
@@ -96,8 +182,7 @@ cert %s/server.crt
 key %s/server.key
 dh none
 tls-server
-tls-version-min 1.2
-tls-groups secp256r1:secp384r1
+%s
 data-ciphers AES-256-GCM
 data-ciphers-fallback AES-256-GCM
 server %s %s
@@ -114,13 +199,18 @@ keepalive 10 60
 persist-key
 persist-tun
 verb 3
-`, o.cfg.OVPNPort, provDir, provDir, provDir, network, netmask, provDir, provDir), nil
+`, o.cfg.OVPNPort, provDir, provDir, provDir, o.tlsLines(o.pqcMode()), network, netmask, provDir, provDir), nil
 }
 
 // ClientConfig returns a managed host's client.ovpn (references the cert/key/ca
 // files the install script writes next to it). Any port on `endpoint` is ignored —
 // the overlay always dials the configured OVPNPort, never the WireGuard endpoint's.
 func (o *OpenVPN) ClientConfig(endpoint string) string {
+	return o.ClientConfigFor(endpoint, o.pqcMode())
+}
+
+// ClientConfigFor is ClientConfig rendered for a host's own post-quantum policy.
+func (o *OpenVPN) ClientConfigFor(endpoint string, mode cryptoprofile.PQCMode) string {
 	host := endpoint
 	if h, _, err := net.SplitHostPort(endpoint); err == nil {
 		host = h
@@ -136,15 +226,14 @@ ca %s/ca.crt
 cert %s/client.crt
 key %s/client.key
 remote-cert-tls server
-tls-version-min 1.2
-tls-groups secp256r1:secp384r1
+%s
 data-ciphers AES-256-GCM
 data-ciphers-fallback AES-256-GCM
 persist-key
 persist-tun
 keepalive 10 60
 verb 3
-%s`, host, port, provDir, provDir, provDir, o.clientIsolationDirectives())
+%s`, host, port, provDir, provDir, provDir, o.tlsLines(mode), o.clientIsolationDirectives())
 }
 
 // clientIsolationDirectives hooks the host-side peer-isolation script into the
@@ -300,6 +389,7 @@ func runningCheck(fn, confPath string) string {
 }
 
 func (o *OpenVPN) JumpServerScript(caPEM, certPEM, keyPEM, crlPEM []byte, serverConf string) string {
+	pqCheck, pqFallback := PQGroupsGuard(RequiresPQGroups(serverConf))
 	return fmt.Sprintf(`set -e
 _ovpn_force_restart=0
 if ! command -v openvpn >/dev/null 2>&1; then
@@ -368,7 +458,7 @@ if ! _ovpn_is_26; then
   fi
 fi
 echo "OVPN_SERVER_VERSION=$(_ovpn_major_minor)"
-mkdir -p %[1]s/ccd
+%[9]smkdir -p %[1]s/ccd
 umask 077
 cat > %[1]s/ca.crt <<'FLEOF'
 %[2]sFLEOF
@@ -384,7 +474,7 @@ cat > %[1]s/crl.pem <<'FLEOF'
 chmod 0644 %[1]s/crl.pem
 cat > %[1]s/server.conf <<'FLEOF'
 %[6]sFLEOF
-%[7]s%[8]s# Running is not the same as running THIS config.
+%[10]s%[7]s%[8]s# Running is not the same as running THIS config.
 #
 # The check above answers "is there an openvpn serving this path", and re-enrollment
 # leans on that so a live overlay is not dropped for nothing. But the config is
@@ -449,7 +539,8 @@ else
     tail -n 15 %[1]s/server.log 2>/dev/null
   fi
 fi`, provDir, string(caPEM), string(certPEM), string(keyPEM), string(crlPEM), serverConf,
-		o.peerIsolationScript(), runningCheck("ovpn_server_running", provDir+"/server.conf"))
+		o.peerIsolationScript(), runningCheck("ovpn_server_running", provDir+"/server.conf"),
+		pqCheck, pqFallback(provDir+"/server.conf"))
 }
 
 // JumpCRLScript replaces the revocation list on the jump host. No restart: the server
@@ -646,6 +737,7 @@ echo OVPN_RETIRED`, provDir),
 // config, and brings up the persistent tunnel (systemd where available, else a
 // backgrounded daemon).
 func (o *OpenVPN) HostInstallScript(caPEM, certPEM, keyPEM []byte, clientConf, overlayIP string) string {
+	pqCheck, pqFallback := PQGroupsGuard(RequiresPQGroups(clientConf))
 	return fmt.Sprintf(`set -e
 if ! command -v openvpn >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq openvpn >/dev/null 2>&1
@@ -687,7 +779,7 @@ if [ "$(cat /proc/sys/crypto/fips_enabled 2>/dev/null)" = "1" ] \
     echo "OVPN_FIPS_PROVIDER_FIXED=$(openvpn --version 2>/dev/null | head -1 | cut -d' ' -f2)"
   fi
 fi
-mkdir -p %[1]s
+%[10]smkdir -p %[1]s
 umask 077
 cat > %[1]s/ca.crt <<'FLEOF'
 %[2]sFLEOF
@@ -697,7 +789,7 @@ cat > %[1]s/client.key <<'FLEOF'
 %[4]sFLEOF
 cat > %[1]s/client.ovpn <<'FLEOF'
 %[5]sFLEOF
-%[6]s%[7]s# A running client on a stale profile, for the same reason the server has this:
+%[11]s%[6]s%[7]s# A running client on a stale profile, for the same reason the server has this:
 # openvpn reads its config once, so a client left running across a change (a new
 # tunnel network, a reissued certificate, a moved jump host) keeps dialling the old
 # one while the file beside it says otherwise. Stop it and let the activation below
@@ -878,7 +970,7 @@ else
   true
 fi`, provDir, string(caPEM), string(certPEM), string(keyPEM), clientConf,
 		o.hostIsolationInstall(), runningCheck("ovpn_client_running", provDir+"/client.ovpn"), overlayIP,
-		o.hostIsolationApply())
+		o.hostIsolationApply(), pqCheck, pqFallback(provDir+"/client.ovpn"))
 }
 
 // hostIsolationInstall renders the fragment of HostInstallScript that lays down the

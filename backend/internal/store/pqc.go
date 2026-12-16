@@ -281,3 +281,10 @@ func (s *Store) ReplaceSealedWGPSK(ctx context.Context, hostID uuid.UUID, old, r
 	}
 	return tag.RowsAffected() == 1, nil
 }
+
+// GetHostWGPublicKey returns the WireGuard public key enrollment recorded for a host.
+func (s *Store) GetHostWGPublicKey(ctx context.Context, hostID uuid.UUID) (string, error) {
+	var k string
+	err := s.pool.QueryRow(ctx, `SELECT wg_public_key FROM hosts WHERE id=$1`, hostID).Scan(&k)
+	return k, err
+}

@@ -85,7 +85,7 @@ func (o *OpenVPN) PrepareHost(ctx context.Context, hostID uuid.UUID, overlayIP, 
 		return HostBringup{}, fmt.Errorf("pin overlay address on jump: %v: %s", jerr, oneLine(out))
 	}
 	return HostBringup{
-		Script: o.HostInstallScript(caPEM, cliCert, cliKey, o.ClientConfig(endpoint), overlayIP),
+		Script: o.HostInstallScript(caPEM, cliCert, cliKey, o.ClientConfigFor(endpoint, o.hostMode(ctx, hostID)), overlayIP),
 		Marker: hostConfiguredMarker,
 	}, nil
 }

@@ -44,11 +44,12 @@ if [ -f /etc/wireguard/%[7]s.conf ]; then
 else
   echo "%[8]s=no"
 fi
+if [ -f %[11]s ] || grep -q '^# BEGIN prov-pqc$' /etc/ssh/sshd_config 2>/dev/null; then echo PQC_OURS=yes; fi
 if [ -f /etc/openvpn/prov/client.ovpn ]; then
   echo "%[10]s=$(sed -n 's/^tls-groups[[:space:]]*//p' /etc/openvpn/prov/client.ovpn | head -1)"
 fi
 echo PQC_PROBE_OK`,
-		keyOpenSSH, keyOpenSSL, keyOVPNSSL, keySupported, keySSHDKex, keyDirective, wgIface, keyWG, keyWGPSK, keyOVPN)
+		keyOpenSSH, keyOpenSSL, keyOVPNSSL, keySupported, keySSHDKex, keyDirective, wgIface, keyWG, keyWGPSK, keyOVPN, DropIn)
 }
 
 // Probe is a parsed ProbeScript.
@@ -62,6 +63,7 @@ type Probe struct {
 	HasWG      bool
 	HasWGPSK   bool
 	OVPNGroups string // tls-groups in the host's OpenVPN client config
+	Ours       bool   // Provenance's directive is present (drop-in or top block)
 	OK         bool
 }
 
@@ -87,6 +89,7 @@ func ParseProbe(out string) Probe {
 		HasWG:      Marker(out, keyWG) == "yes",
 		HasWGPSK:   Marker(out, keyWGPSK) == "yes",
 		OVPNGroups: Marker(out, keyOVPN),
+		Ours:       Marker(out, "PQC_OURS") == "yes",
 		OK:         HasMarker(out, "PQC_PROBE_OK"),
 	}
 }
@@ -172,7 +175,8 @@ write_ours() {
 }
 reload_sshd() {
   ( systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null \
-    || service sshd reload 2>/dev/null || pkill -HUP -x sshd 2>/dev/null ) >/dev/null 2>&1 || true
+    || service sshd reload 2>/dev/null || { [ -s /run/sshd.pid ] && kill -HUP "$(cat /run/sshd.pid)" 2>/dev/null; } \
+    || pkill -HUP -x sshd 2>/dev/null ) >/dev/null 2>&1 || true
 }
 # The PQ hybrids this OpenSSH knows, best first.
 PQ=""
@@ -242,7 +246,8 @@ if [ -f "$D/dropin.bak" ]; then cp -p "$D/dropin.bak" "$F"; else rm -f "$F"; fi
 SSHD=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
 if "$SSHD" -t 2>/dev/null; then
   ( systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null \
-    || service sshd reload 2>/dev/null || pkill -HUP -x sshd 2>/dev/null ) >/dev/null 2>&1 || true
+    || service sshd reload 2>/dev/null || { [ -s /run/sshd.pid ] && kill -HUP "$(cat /run/sshd.pid)" 2>/dev/null; } \
+    || pkill -HUP -x sshd 2>/dev/null ) >/dev/null 2>&1 || true
   echo PQC_SSHD_RESTORED
 else
   echo PQC_SSHD_RESTORE_INVALID

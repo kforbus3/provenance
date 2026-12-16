@@ -489,6 +489,14 @@ func (s *Service) FinishScriptEnroll(ctx context.Context, sessionID uuid.UUID, h
 		return fail("verify_certificate_login", verr)
 	}
 
+	// Post-quantum. The bootstrap script cannot carry the overlay key -- it passes
+	// through the operator's browser and terminal -- so this flow enrolls without
+	// one and then applies the host's whole policy (sshd and key) the way the host
+	// page does, now that Provenance can log in to it itself. In the background: it
+	// re-keys the tunnel and proves it from a new connection, which takes longer
+	// than this request should wait.
+	s.startPQCAfterScriptEnroll(ctx, host, step)
+
 	_ = s.store.FinishEnrollmentJob(ctx, job.ID, "succeeded", "")
 	_, _ = s.store.AppendAudit(ctx, models.AuditEvent{
 		ActorID: actor, Action: "host.enroll", TargetKind: "host", TargetID: host.ID.String(),

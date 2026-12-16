@@ -90,13 +90,27 @@ for f in \
 	/etc/ssh/auth_principals/"$LOGIN" \
 	/etc/ssh/auth_principals/"$NOSUDO" \
 	/etc/ssh/sshd_config.d/00-prov.conf \
-	/etc/ssh/sshd_config.d/00-fleet.conf
+	/etc/ssh/sshd_config.d/00-fleet.conf \
+	/etc/ssh/sshd_config.d/00-prov-pqc.conf
 do
 	[ -e "$f" ] || continue
 	do_ rm -f "$f" && say "removed $f"
 done
 if [ -d /etc/ssh/auth_principals ]; then
 	do_ rmdir /etc/ssh/auth_principals 2>/dev/null && say "removed empty /etc/ssh/auth_principals"
+fi
+
+# 1a. The post-quantum key-exchange block Provenance puts at the TOP of sshd_config
+#    on a host with no Include (the drop-in variant is in the list above).
+if grep -q '^# BEGIN prov-pqc$' /etc/ssh/sshd_config 2>/dev/null; then
+	if [ "$DRY" -eq 1 ]; then
+		echo "[dry-run] would remove the post-quantum key-exchange block from /etc/ssh/sshd_config"
+	else
+		sed -i '/^# BEGIN prov-pqc$/,/^# END prov-pqc$/d' /etc/ssh/sshd_config && say "removed the post-quantum block from /etc/ssh/sshd_config"
+	fi
+fi
+if [ -d /var/lib/prov/pqc ]; then
+	do_ rm -rf /var/lib/prov/pqc && say "removed /var/lib/prov/pqc"
 fi
 
 # 1b. The KRL directive. It is appended separately from the marker block, and on a

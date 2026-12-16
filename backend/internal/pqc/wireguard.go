@@ -138,11 +138,15 @@ D=%[1]s
 NEWKEY=""
 [ -s "$D/psk.new" ] && NEWKEY=$(cat "$D/psk.new")
 if [ -n "$NEWKEY" ]; then KEYFILE="$D/psk.new"; else KEYFILE=/dev/null; fi
+touch "$D/touched"
 rekey "$KEYFILE" || exit 1
 persist "$NEWKEY"
 if [ -n "$NEWKEY" ]; then echo PQC_WG_PSK_SET; else echo PQC_WG_PSK_REMOVED; fi`, c.dir(), readPeer)
 
 	c.Revert = fmt.Sprintf(`D=%[1]s
+# Nothing to undo if the apply stopped before touching the peer; re-keying anyway
+# would drop the session for nothing.
+[ -f "$D/touched" ] || { echo PQC_WG_UNTOUCHED; exit 0; }
 cp -p "$D/conf.bak" /etc/wireguard/%[3]s.conf
 %[2]s
 OLDKEY=$(peerval PresharedKey)

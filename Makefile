@@ -310,7 +310,7 @@ enroll-agent-all: ## Cross-compile the bridge for macOS/Linux/Windows (operators
 	@echo "  Windows x86_64:      prov-enroll-agent-windows-amd64.exe"
 
 .PHONY: test
-test: backend-test frontend-typecheck frontend-test scanner-test netscan-test imaging-test container-e2e store-queries ## Run all tests
+test: backend-test frontend-typecheck frontend-test scanner-test netscan-test ansible-runner-test imaging-test container-e2e store-queries ## Run all tests
 
 .PHONY: smoke
 smoke: ## Build a real initramfs + bootloader and check what is actually in them (rpm, ~8 min)
@@ -414,6 +414,11 @@ frontend-test: ## Run frontend unit tests
 scanner-test: ## Run grype-scanner sidecar unit tests (parsing only; no grype/DB needed)
 	docker run --rm -v $(PWD)/deploy/grype-scanner:/src -w /src python:3.13-alpine \
 	  sh -c "pip install -q pytest fastapi && python -m pytest -q"
+
+.PHONY: ansible-runner-test
+ansible-runner-test: ## Run the playbook runner's unit tests (its ssh_config follows the post-quantum mode)
+	docker run --rm -v $(PWD)/deploy/ansible-runner:/src -w /src python:3.13-alpine \
+	  sh -c "pip install -q pydantic fastapi >/dev/null 2>&1 && python test_pqc.py"
 
 .PHONY: netscan-test
 netscan-test: ## Run net-scanner sidecar unit tests (parsers + safety policy; no tools or templates needed)

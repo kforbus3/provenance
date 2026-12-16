@@ -49,6 +49,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/commandpolicyapi"
 	"github.com/kforbus3/provenance/backend/internal/config"
 	"github.com/kforbus3/provenance/backend/internal/containerupdate"
+	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
 	"github.com/kforbus3/provenance/backend/internal/dbbroker"
 	"github.com/kforbus3/provenance/backend/internal/digest"
 	"github.com/kforbus3/provenance/backend/internal/dr"
@@ -76,6 +77,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/overlay"
 	"github.com/kforbus3/provenance/backend/internal/overlaypki"
 	"github.com/kforbus3/provenance/backend/internal/playbook"
+	"github.com/kforbus3/provenance/backend/internal/pqc"
 	"github.com/kforbus3/provenance/backend/internal/prefs"
 	princ "github.com/kforbus3/provenance/backend/internal/principals"
 	"github.com/kforbus3/provenance/backend/internal/proxmox"
@@ -139,6 +141,8 @@ type Server struct {
 	// always built, but the CA is created lazily (only when a host uses a cert overlay).
 	overlayPKI *overlaypki.PKI
 	overlays   map[string]overlay.Overlay
+	// pqc applies the post-quantum policy to hosts and the jump host.
+	pqc *pqc.Service
 
 	scanSvc      *scan.Service
 	imagingSvc   *imaging.Service
@@ -232,6 +236,24 @@ func NewServer(cfg *config.Config, db *pgxpool.Pool, log *slog.Logger, version s
 		overlayPKI: overlayPKI,
 		overlays:   overlays,
 	}
+	ovpn, _ := overlays["openvpn"].(*overlay.OpenVPN)
+	s.pqc = pqc.New(st, cfg, gateway, log, ovpn)
+	// A changed post-quantum mode reaches the jump host now rather than at the next
+	// periodic reconcile. Leader only: every instance sees the change, and the jump
+	// host should be changed once.
+	lastPQC := cryptoprofile.ModeOrOff(cfg.Live().PQCMode)
+	var pqcMu sync.Mutex
+	rt.OnChange(func(t *config.Tunables) {
+		m := cryptoprofile.ModeOrOff(t.PQCMode)
+		pqcMu.Lock()
+		changed := m != lastPQC
+		lastPQC = m
+		pqcMu.Unlock()
+		if changed && s.isLeader() {
+			log.Info("post-quantum mode changed; reconciling the jump host", "mode", m)
+			s.pqc.Kick()
+		}
+	})
 	hostname, _ := os.Hostname()
 	s.Cluster = cluster.New(st, hostname, version, log)
 	st.SetInstanceID(s.Cluster.ID()) // tag long-running rows this instance owns
@@ -495,6 +517,10 @@ func (s *Server) InitBackground(ctx context.Context) error {
 	})
 	go s.aptMirror.Run(ctx, s.isLeader, func(err error) { s.Jobs.Record("apt-mirror-check", err) })
 	go monitor.New(s.Store, s.Cfg, s.Log, s.Gateway, s.Issuer, s.Hub, s.Jobs, s.Notify).Run(ctx, s.isLeader)
+	// The jump host's own sshd (and OpenVPN server) follow the post-quantum mode.
+	// Periodic because its sshd_config.d is not on a volume: a recreated jump
+	// container comes back on its image's defaults.
+	go s.pqc.RunJumpReconciler(ctx, 15*time.Minute, s.isLeader)
 	// Only the leader nudges: in a multi-instance deployment every other
 	// instance doing it would give each host N simultaneous connections
 	// saying the same thing.
@@ -1425,7 +1451,10 @@ func (s *Server) registerRoutes(r chi.Router) {
 
 	// M8 — host enrollment (WireGuard provisioning + trust).
 	enroll := enrollment.New(s.Store, s.Cfg, s.Log, s.Gateway, s.overlays, s.overlayPKI)
+	enroll.SetPQC(s.pqc)
 	enrollment.Mount(r, deps, enroll)
+	// Post-quantum readiness and per-host policy.
+	pqc.Mount(r, deps, s.pqc)
 	// Host deletion (REST handler and AI action alike) uses this to retire the
 	// deleted host's WireGuard peer on the jump host, so a stale peer can't
 	// steal the overlay IP back when it is later reassigned.
