@@ -67,6 +67,13 @@ func sampleText(d SettingDef) string {
 	case KindStringList:
 		return "alpha,beta.example"
 	case KindEnum:
+		// Any option but the default, or the test cannot tell "read the variable"
+		// from "kept the default".
+		for i := len(d.Options) - 1; i >= 0; i-- {
+			if d.Options[i] != d.Default {
+				return d.Options[i]
+			}
+		}
 		return d.Options[0]
 	case KindString:
 		switch d.Key {

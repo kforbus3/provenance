@@ -497,6 +497,11 @@ type Config struct {
 	OTLPEndpoint string // optional OTLP/gRPC tracing endpoint
 	TracingOn    bool
 
+	// PQCMode is the post-quantum key-exchange mode: off | prefer | require. A live
+	// setting (Settings > Security); read it through Live(), not here. See
+	// internal/cryptoprofile/pqc.go.
+	PQCMode string
+
 	// Bootstrap
 	AllowBootstrap bool
 
@@ -636,6 +641,7 @@ func Load() (*Config, error) {
 		RDPWinRMPorts:          parseIntList(env("PROV_RDP_WINRM_PORTS", "5986,5985")),
 		MaxUploadBytes:         envInt64("PROV_MAX_UPLOAD_BYTES", 5<<30), // 5 GiB default
 		LogLevel:               env("PROV_LOG_LEVEL", "info"),
+		PQCMode:                strings.ToLower(env("PROV_PQC_MODE", "off")),
 		LogFormat:              env("PROV_LOG_FORMAT", "json"),
 		OTLPEndpoint:           env("PROV_OTLP_ENDPOINT", ""),
 		TracingOn:              envBool("PROV_TRACING", false),

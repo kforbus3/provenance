@@ -89,7 +89,9 @@ type sshdStub struct {
 	rejected chan string
 }
 
-func startSSHD(t *testing.T, ca *testCA, accounts map[string][]string, forwards bool) *sshdStub {
+// kex, when given, pins the key exchanges the stub offers -- how a test stands up a
+// host older than OpenSSH 9.9, which offers Go no ML-KEM.
+func startSSHD(t *testing.T, ca *testCA, accounts map[string][]string, forwards bool, kex ...string) *sshdStub {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -126,6 +128,9 @@ func startSSHD(t *testing.T, ca *testCA, accounts map[string][]string, forwards 
 		},
 	}
 	cfg.AddHostKey(hostSigner)
+	if len(kex) > 0 {
+		cfg.KeyExchanges = kex
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

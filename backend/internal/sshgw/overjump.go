@@ -31,7 +31,7 @@ func (g *Gateway) DialOverJump(ctx context.Context, jump *ssh.Client, host strin
 	if err != nil {
 		return nil, err
 	}
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.pin(&ssh.ClientConfig{
+	ncc, chans, reqs, err := g.handshake(tunnel, target, g.pin(&ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{auth},
 		HostKeyCallback: g.hostKeyCallback(),
