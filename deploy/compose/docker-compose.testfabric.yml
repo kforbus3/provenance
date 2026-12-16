@@ -122,6 +122,35 @@ services:
         ipv4_address: 172.30.0.22
     restart: unless-stopped
 
+  # Debian 13: OpenSSH 10.0 with ML-KEM and OpenSSL 3.5, i.e. a host that can be
+  # taken all the way to the post-quantum "require" policy. The Ubuntu 22.04 and
+  # Rocky 9 nodes above cannot (OpenSSH 8.9 / 8.7), which is what makes the fabric
+  # able to show both sides of the readiness report.
+  host-debian:
+    build:
+      context: ../testfabric/managed
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: debian:13
+    hostname: host-debian
+    environment:
+      WG_NAME: host-debian
+      WG_ADDRESS: 10.100.0.23/24
+      JUMP_NAME: jumphost
+      JUMP_WG_IP: 10.100.0.1
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - wgkeys:/wgkeys
+    depends_on:
+      - jumphost
+    networks:
+      prov:
+        ipv4_address: 172.30.0.23
+    restart: unless-stopped
+
 volumes:
   # Holds each node's WireGuard public key (<name>.pub) for peer discovery.
   wgkeys:

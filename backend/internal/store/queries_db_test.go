@@ -118,6 +118,11 @@ func TestStoreQueriesParse(t *testing.T) {
 		{"MarkInventoryStale", func() error { _ = s.MarkInventoryStale(ctx, id); return nil }},
 		{"AptSourcesInUse", func() error { _, err := s.AptSourcesInUse(ctx); return err }},
 		{"ListAptMirrorChecks", func() error { _, err := s.ListAptMirrorChecks(ctx); return err }},
+		{"GetHostPQC", func() error { _, err := s.GetHostPQC(ctx, id); return err }},
+		{"ListHostPQC", func() error { _, err := s.ListHostPQC(ctx); return err }},
+		{"GetHostWGPSK", func() error { _, err := s.GetHostWGPSK(ctx, id); return err }},
+		{"SealedWGPSKs", func() error { _, err := s.SealedWGPSKs(ctx); return err }},
+		{"ListWGPeers", func() error { _, err := s.ListWGPeers(ctx); return err }},
 		{"QueryHostsForAssistantReboot", func() error {
 			yes := true
 			_, err := s.QueryHostsForAssistant(ctx, HostQuery{RebootRequired: &yes, IsSuperAdmin: true})

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 COMPOSE=(docker compose --env-file .env -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.testfabric.yml)
-NODES=(jumphost host-ubuntu host-rocky)
+NODES=(jumphost host-ubuntu host-rocky host-debian)
 
 echo "Reading active user CA from the database…"
 CA="$("${COMPOSE[@]}" exec -T postgres psql -U prov -d prov -tAc \

@@ -297,6 +297,8 @@ services:
       PROV_WEBAUTHN_ORIGINS: ${PROV_WEBAUTHN_ORIGINS:-${FLEET_WEBAUTHN_ORIGINS:-}}
       # Observability / DB pool.
       PROV_LOG_LEVEL: ${PROV_LOG_LEVEL:-${FLEET_LOG_LEVEL:-}}
+      # Post-quantum key exchange (off | prefer | require); normally set in Settings.
+      PROV_PQC_MODE: ${PROV_PQC_MODE:-}
       PROV_LOG_FORMAT: ${PROV_LOG_FORMAT:-${FLEET_LOG_FORMAT:-}}
       PROV_TRACING: ${PROV_TRACING:-${FLEET_TRACING:-}}
       PROV_OTLP_ENDPOINT: ${PROV_OTLP_ENDPOINT:-${FLEET_OTLP_ENDPOINT:-}}

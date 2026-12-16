@@ -573,6 +573,19 @@ Notes:
 - Losing the key makes encrypted recordings **unrecoverable**. Keep it off-host
   with the other production secrets, and include it in your backup/DR material.
 
+## 18. Post-quantum key exchange
+
+Provenance can make every connection it opens, and every overlay tunnel it runs, use
+**hybrid post-quantum key exchange** (ML-KEM-768 with X25519 or a NIST curve), against
+traffic recorded now and decrypted later. Off by default; Settings → Infrastructure →
+Post-quantum cryptography. **Prefer** uses it wherever the other end can and falls back to
+classical; **Require** refuses classical key exchange outright and takes hosts older than
+OpenSSH 9.9 offline — the card lists them before it is saved. Each host's own sshd and
+overlay key are set per host, through a change the host undoes by itself unless Provenance
+proves from a new connection that it is still reachable. Signatures (certificates, host
+keys) stay classical: one cannot be forged after the fact. See
+[post-quantum.md](./post-quantum.md).
+
 ## Security checklist (production)
 
 - [ ] Strong `PROV_JWT_SECRET`, `PROV_CSRF_SECRET`, `PROV_CA_PASSPHRASE` set.

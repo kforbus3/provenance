@@ -38,7 +38,7 @@ var jumpDialBackoff = []time.Duration{250 * time.Millisecond, 750 * time.Millise
 // again. See retryableJumpDialErr.
 func (g *Gateway) dialJump(ctx context.Context, cfg *ssh.ClientConfig) (*ssh.Client, error) {
 	for attempt := 0; ; attempt++ {
-		client, err := ssh.Dial("tcp", g.cfg.JumpHost, cfg)
+		client, err := g.dialJumpOnce(cfg)
 		if err == nil {
 			return client, nil
 		}

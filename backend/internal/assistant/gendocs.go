@@ -47,6 +47,7 @@ var curated = []struct{ File, Title string }{
 	{"itsm.md", "ITSM (ServiceNow / Jira)"},
 	{"automation.md", "Automation (SDK & CLI)"},
 	{"security-guide.md", "Security"},
+	{"post-quantum.md", "Post-Quantum Cryptography"},
 	{"deployment.md", "Deployment"},
 	{"internet-exposure.md", "Internet Exposure"},
 	{"high-availability.md", "High Availability"},

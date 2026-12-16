@@ -28,7 +28,7 @@ RUN if command -v apt-get >/dev/null 2>&1; then \
       export DEBIAN_FRONTEND=noninteractive; \
       apt-get update && \
       apt-get install -y --no-install-recommends \
-        openssh-server wireguard-tools iproute2 iptables sudo ca-certificates python3 && \
+        openssh-server openssh-client wireguard-tools iproute2 iptables procps sudo ca-certificates python3 && \
       rm -rf /var/lib/apt/lists/*; \
     elif command -v dnf >/dev/null 2>&1; then \
       dnf -y install epel-release && \

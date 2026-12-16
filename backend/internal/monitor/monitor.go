@@ -762,6 +762,15 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 			lat := chosen.lat
 			st.LatencyMS = &lat
 			dialErr = nil
+			// What the session actually negotiated, for the post-quantum readiness
+			// report: the one fact about a host's key exchange no config file can give.
+			if conn != nil && m.store != nil {
+				if kex := sshgw.ClientKEX(conn.Client); kex != "" {
+					if kerr := m.store.RecordHostSSHKex(ctx, h.ID, kex); kerr != nil {
+						m.log.Debug("record negotiated key exchange", "host", h.Hostname, "err", kerr)
+					}
+				}
+			}
 		}
 		// Everything not chosen is closed, including a second success.
 		for i := range all {

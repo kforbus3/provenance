@@ -7,6 +7,49 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ## Unreleased
 
+### Post-quantum key exchange, for Provenance and for each managed host
+
+**Hybrid ML-KEM key exchange (FIPS 203 with X25519 or a NIST curve) on every connection
+Provenance makes and every overlay tunnel it runs, opt-in, plus a per-host policy that sets
+each host's own sshd and overlay key.** Against traffic recorded now and decrypted later.
+Settings → Infrastructure → Post-quantum cryptography; Hosts → Bulk actions → Post-quantum
+policy…; and a policy choice when enrolling. See [post-quantum.md](./post-quantum.md).
+
+- **Provenance's mode** (`PROV_PQC_MODE`, a Settings value): **off** is exactly the previous
+  behaviour; **prefer** puts `mlkem768x25519-sha256` first on every SSH connection —
+  under FIPS too, which pinned classical ECDH until now — and hybrid groups first on the
+  OpenVPN overlay, with classical fallback; **require** refuses any classical key exchange.
+  The card lists the hosts Require would cut off before it is saved, and a refused
+  connection's error names the cause and the OpenSSH version needed.
+- **A host's policy** sets its sshd (`/etc/ssh/sshd_config.d/00-prov-pqc.conf`) and its
+  overlay: a WireGuard pre-shared key on both ends, or hybrid OpenVPN groups. Every change
+  is staged with its own undo and **reverts itself within three minutes** unless Provenance
+  proves from a new connection that the host is still reachable as intended — for Require,
+  that an ML-KEM connection works **and** a classical one is refused.
+- **The readiness list** shows each host's OpenSSH, whether it can do ML-KEM, and the key
+  exchange Provenance's last connection actually negotiated, recorded by the monitor on
+  every probe.
+- **OpenVPN guards OpenSSL older than 3.5**, which does not skip an unknown group name:
+  openvpn exits at start. A preferring profile falls back to the classical groups there; a
+  requiring one is refused before anything is written.
+- **Playbook runs** offer only the post-quantum hybrids under Require.
+- **The jump host image is now Debian 13** (OpenSSH 10.0, OpenSSL 3.5, OpenVPN 2.6 from the
+  main archive), and its build fails if those stop being true. Ubuntu 22.04's OpenSSH 8.9
+  offers Go no ML-KEM, so the hop every connection takes could not be post-quantum. The jump
+  host follows Provenance's mode and is reconciled on a change, at start and every 15
+  minutes.
+- The test fabric gains `host-debian` (Debian 13), a node that can go to Require.
+
+**Deploy notes:** migration `0124_host_pqc` adds one table. Nothing changes on any host
+until a mode or a host policy is chosen. **The jump host has to be rebuilt once to get the
+Debian 13 base:** neither `make redeploy-single` nor a `.provup` bundle touches it (on
+purpose — recreating it drops the overlay for a minute). Run
+`docker compose --env-file .env -f deploy/compose/docker-compose.yml -f
+deploy/compose/docker-compose.jumphost.yml up -d --build jumphost` (or `make up-single`) at a
+quiet moment; its SSH host keys, WireGuard keypair, peers and OpenVPN material are on
+volumes and are kept. Until then the card reports the jump host as not ML-KEM capable, and
+Require would reach nothing — it says so before saving.
+
 ### grype scanner: memory limit raised to 6G so the vuln DB stays in memory
 
 **On 2026-12-13 every scheduled vulnerability scan (13 hosts) failed with `scanner unreachable …
@@ -24,6 +67,8 @@ VM disks) none finished inside the 20-minute limit.
 
 **Deploy:** recreate the scanner, e.g. `docker compose … up -d --no-deps grype-scanner`; an
 install that sets `GRYPE_MEMORY_LIMIT` in `.env` keeps its own value.
+
+---
 
 ## v2.2.21 — 2026-12-10
 

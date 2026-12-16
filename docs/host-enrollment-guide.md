@@ -144,6 +144,18 @@ add per-user keys to `authorized_keys`. For the fully manual path,
 fetch the CA with `GET /api/v1/certificates/ca`, configure `sshd_config`
 yourself, then enroll with the **Trusted** method.
 
+### Post-quantum policy
+
+The enroll dialog also asks for the host's **post-quantum policy** (keep the host's, follow
+Provenance's mode, off, prefer, require). With anything but off, a WireGuard host gets a
+pre-shared key on both ends of its tunnel from the first bring-up, an OpenVPN host gets the
+ML-KEM hybrid TLS groups (where its OpenSSL is 3.5 or newer), and the last enrollment step
+sets its sshd's key exchange — through the same verified change, undone by the host itself
+if it cuts the host off, that Hosts → Bulk actions → Post-quantum policy… uses. Require needs
+OpenSSH 9.9 or newer on the host (Debian 13 ships 10.0). The no-install (script) flow applies
+the policy right after the host is enrolled, since the script cannot carry the tunnel key.
+See [post-quantum.md](./post-quantum.md).
+
 ## Step 3 — Authorize users (groups or direct grants)
 
 A user can reach a host through any of:

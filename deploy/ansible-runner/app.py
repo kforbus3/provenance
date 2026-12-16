@@ -182,6 +182,17 @@ class RunRequest(BaseModel):
     # (jump host + every target). Written to a per-run file the ssh_config points at,
     # so host keys are verified instead of blindly accepted (H3).
     known_hosts: str = ""
+    # Provenance's post-quantum key-exchange mode (off | prefer | require). Under
+    # require this runner's OpenSSH client offers only the ML-KEM / sntrup hybrids,
+    # to the jump host and every target, exactly as the backend's own gateway does:
+    # a mode that held for the backend but not for playbook runs would not be one.
+    pqc_mode: str = "off"
+
+
+# Under require, the only key exchanges offered. Both names are hybrids; the
+# runner's OpenSSH (Debian 13, 10.0) knows them all. prefer and off need no line:
+# OpenSSH 10's default already puts ML-KEM first.
+PQC_REQUIRE_KEX = "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"
 
 
 def _ndjson(obj) -> str:
@@ -229,7 +240,7 @@ def _split_host_port(hostport: str, default_port: int = 22):
     return hostport, default_port
 
 
-def _common(known_hosts_path: str) -> List[str]:
+def _common(known_hosts_path: str, pqc_mode: str = "off") -> List[str]:
     # H3: verify host keys against the backend's TOFU pins instead of the old
     # StrictHostKeyChecking=no / UserKnownHostsFile=/dev/null bypass, which defeated
     # the product's host-key pinning. `accept-new` is the deliberate no-pin-yet policy:
@@ -237,13 +248,15 @@ def _common(known_hosts_path: str) -> List[str]:
     # verified and a changed key is refused (MITM caught); a host with no pin is trusted
     # on first contact and recorded for the rest of the run, so its key can't change
     # mid-run either. Durable pinning stays the backend gateway's job.
-    return [
+    lines = [
         "    IdentitiesOnly yes",
         "    StrictHostKeyChecking accept-new",
         f"    UserKnownHostsFile {known_hosts_path}",
         "    ConnectTimeout 15",
-        "",
     ]
+    if pqc_mode == "require":
+        lines.append(f"    KexAlgorithms {PQC_REQUIRE_KEX}")
+    return lines + [""]
 
 
 def _build_ssh_config(req: RunRequest, key_path: str, vault_key_paths: dict,
@@ -254,7 +267,7 @@ def _build_ssh_config(req: RunRequest, key_path: str, vault_key_paths: dict,
     # prov_cert hosts, or a per-host vaulted key/password for vaulted hosts. ssh_config
     # `Host` patterns match the ADDRESS ansible connects to (ansible_host), not the
     # inventory alias — so per-host stanzas and the catch-all key on the address.
-    common = _common(known_hosts_path)
+    common = _common(known_hosts_path, (req.pqc_mode or "off").strip().lower())
     jhost, jport = _split_host_port(req.jump_host)
     lines = [
         "Host prov-jump",
