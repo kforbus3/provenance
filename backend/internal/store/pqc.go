@@ -131,7 +131,7 @@ func (s *Store) ListHostPQC(ctx context.Context) ([]HostPQCRow, error) {
 	return out, rows.Err()
 }
 
-// SetHostPQCPolicy records the policy asked for on a host ('' = follow Provenance's
+// SetHostPQCPolicy records the policy asked for on a host (” = follow Provenance's
 // mode). An upsert, so it cannot match nothing.
 func (s *Store) SetHostPQCPolicy(ctx context.Context, hostID uuid.UUID, policy string) error {
 	_, err := s.pool.Exec(ctx, `
