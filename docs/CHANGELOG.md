@@ -5,6 +5,37 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.2.23 — 2026-12-16
+
+### Rebuilding the jump host for v2.2.22 cut every host off
+
+**On the production install, the jump host rebuild that v2.2.22's deploy notes call for took
+all 17 hosts offline for three minutes, until the jump host's new keys were moved aside.**
+The backend pins each SSH server's host key on first contact (one key), and this jump host
+had only ever had an ed25519 key. The rebuilt image's entrypoint also creates ECDSA and RSA
+host keys when they are missing (the FIPS profile needs them), so afterwards the jump host
+held three keys. Go's SSH client asks for ECDSA before ed25519, so the jump host presented its
+brand-new ECDSA key, the backend refused it as a host-key mismatch, and nothing behind the
+jump host could be reached. The upgrade test before the deploy started from a volume that
+already held all three keys, so it never met a pin on the only key there was.
+
+- **Every connection now asks the server for the key type it has pinned first**, as OpenSSH
+  does with `known_hosts`. All the other algorithms are still offered, so a host that really
+  was rebuilt is still refused, with the message that says how to re-trust it. Under the FIPS
+  profile, its own list is reordered and never widened.
+- The same applied to every managed host: one that gained a key type it did not have when
+  it was pinned, which Go prefers, went offline as a mismatch. That no longer happens.
+
+**Deploy notes:** deploy this release (`make redeploy-single`) **before** rebuilding the jump
+host for v2.2.22. If you rebuilt it first and every host is offline with "SSH host key
+mismatch" for `jumphost` with `"keyType":"ecdsa-sha2-nistp256"` in the backend log, deploying this
+release brings them back with nothing to re-trust. If you moved the jump host's new
+`ssh_host_ecdsa_key*` and `ssh_host_rsa_key*` out of `/etc/ssh/keys` to recover, move them
+back afterwards (and reload sshd with `pkill -HUP -x sshd` inside the jump host). Otherwise
+its next restart generates a different pair.
+
+---
+
 ## v2.2.22 — 2026-12-16
 
 ### Post-quantum key exchange, for Provenance and for each managed host
@@ -48,7 +79,9 @@ purpose — recreating it drops the overlay for a minute). Run
 deploy/compose/docker-compose.jumphost.yml up -d --build jumphost` (or `make up-single`) at a
 quiet moment; its SSH host keys, WireGuard keypair, peers and OpenVPN material are on
 volumes and are kept. Until then the card reports the jump host as not ML-KEM capable, and
-Require would reach nothing — it says so before saving.
+Require would reach nothing — it says so before saving. **Deploy v2.2.23 before this rebuild:** on v2.2.22 alone, a
+jump host that had only an ed25519 key cuts every host off after it (see v2.2.23). Recreate
+`net-scanner` afterwards as well, since it shares the jump host's network.
 
 ### grype scanner: memory limit raised to 6G so the vuln DB stays in memory
 
