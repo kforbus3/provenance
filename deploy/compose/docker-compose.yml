@@ -563,7 +563,7 @@ services:
       # Vulnerability scan time limit). GRYPE_SCAN_TIMEOUT applies only to a request
       # that sends none.
       GRYPE_SCAN_TIMEOUT_MAX: ${GRYPE_SCAN_TIMEOUT_MAX:-21600}
-      # Wall-clock cap (seconds) for a grype DB update/import (the ~1 GB vuln DB).
+      # Wall-clock cap (seconds) for a grype DB update/import (the vuln DB, ~4 GB unpacked).
       GRYPE_DB_TIMEOUT: ${GRYPE_DB_TIMEOUT:-900}
       # Go soft memory limit handed to each grype process (GOMEMLIMIT syntax, e.g.
       # 1200MiB). Empty = derived from the container's memory limit: 85% of it split
@@ -573,15 +573,21 @@ services:
       - grype-db:/home/scanner/.cache/grype
     deploy:
       resources:
-        # grype loads the full ~1 GB vuln DB per scan and is CPU/memory-heavy; cap it
-        # so a fleet-wide scan can't starve the backend. Raise on a beefier host.
-        # 3G, not 2G: cataloguing a large container image (an ML image with CUDA
-        # libraries) took one grype to 1.9 GB RSS, and with a second scan running
-        # the kernel killed it under 2G -- recorded as an empty scan error. Each
-        # grype also gets a GOMEMLIMIT (above) so it collects garbage before that.
+        # grype reads the whole vuln DB on every scan and is CPU/memory-heavy; cap it
+        # so a fleet-wide scan can't starve the backend.
+        # The limit must hold the DB in page cache AND the scans' own memory: the
+        # kernel charges the cached DB file to this container, so a limit below the
+        # DB size makes every scan re-read it from disk. The DB was 3.8 GB unpacked
+        # on 2026-12-13 (it was ~1 GB when this was 2G). Under the old 3G limit the
+        # scanner re-read it constantly (440 GB of reads in two days); scans took
+        # ~5 min, and every one of them hit the 20-minute timeout the morning the
+        # host's storage was busy. One grype cataloguing a large image (CUDA
+        # libraries) reaches 1.9 GB RSS. Each grype also gets a GOMEMLIMIT (above)
+        # so it collects garbage before the limit. A limit is a cap, not a
+        # reservation: the cached DB is the first thing the kernel reclaims.
         limits:
           cpus: "2.0"
-          memory: ${GRYPE_MEMORY_LIMIT:-3G}
+          memory: ${GRYPE_MEMORY_LIMIT:-6G}
         reservations:
           cpus: "0.1"
           memory: 128M

@@ -170,7 +170,7 @@ ansibleRunner:
       memory: 512Mi
 
 # -- Grype scanner sidecar ---------------------------------------------------
-# Runs Anchore Grype vulnerability scans. The ~1 GB vuln DB is fetched at runtime
+# Runs Anchore Grype vulnerability scans. The vuln DB (~4 GB) is fetched at runtime
 # and persisted on a PVC. Build/push from deploy/grype-scanner.
 grypeScanner:
   enabled: true
@@ -191,7 +191,9 @@ grypeScanner:
       memory: 128Mi
     limits:
       cpu: 2000m
-      memory: 2Gi
+      # Holds the vuln DB in page cache (3.8 GB unpacked, 2026-12-13) plus the scans'
+      # own memory; below the DB size every scan re-reads it from disk.
+      memory: 6Gi
 
 # -- Network vulnerability scanner (net-scanner) -----------------------------
 # naabu + fingerprintx + nuclei, run against managed hosts' addresses. Nuclei
