@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.22 — 2026-12-16
 
 ### Post-quantum key exchange, for Provenance and for each managed host
 
