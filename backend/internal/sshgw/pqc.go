@@ -98,14 +98,15 @@ func ClientKEX(c *ssh.Client) string {
 	return NegotiatedKEX(c.Conn)
 }
 
-// handshake is ssh.NewClientConn for every connection the gateway makes. It records
-// the negotiated key exchange and turns require mode's refusal into an error that
-// says what to do about it.
+// handshake is ssh.NewClientConn for every connection the gateway makes. It asks
+// for the host's pinned key type first, records the negotiated key exchange, and
+// turns require mode's refusal into an error that says what to do about it.
 func (g *Gateway) handshake(c net.Conn, addr string, cfg *ssh.ClientConfig) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
 	return g.handshakeAs(c, addr, cfg, false)
 }
 
 func (g *Gateway) handshakeAs(c net.Conn, addr string, cfg *ssh.ClientConfig, jump bool) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	cfg = g.preferPinnedHostKey(addr, cfg)
 	ncc, chans, reqs, err := ssh.NewClientConn(c, addr, cfg)
 	if err != nil {
 		return nil, nil, nil, g.kexErr(addr, cfg, err, jump)
@@ -198,7 +199,7 @@ func (g *Gateway) ProbeHostKEX(ctx context.Context, hostID uuid.UUID, host strin
 	cfg.KeyExchanges = kex
 	// Not g.handshake: a deliberately classical probe must not overwrite what the
 	// readiness report shows for this host's real sessions.
-	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, cfg)
+	ncc, chans, reqs, err := ssh.NewClientConn(tunnel, target, g.preferPinnedHostKey(target, cfg))
 	if err != nil {
 		_ = tunnel.Close()
 		return "", err

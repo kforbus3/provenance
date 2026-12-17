@@ -162,8 +162,12 @@ SSH; it needs OpenSSH 9.9+ for Require.
 **Upgrading an existing install:** neither `make redeploy-single` nor a `.provup` bundle
 rebuilds the jump host (deliberately: recreating it drops the overlay for a minute), so an
 install that predates this keeps its Ubuntu 22.04 jump host until it is rebuilt once —
-`docker compose … -f deploy/compose/docker-compose.jumphost.yml up -d --build jumphost`.
-Its keys, peers and OpenVPN material live on volumes and survive. The card shows the jump
+`docker compose … -f deploy/compose/docker-compose.jumphost.yml up -d --build jumphost`,
+then `up -d --no-deps --force-recreate net-scanner` (the network scanner shares the jump
+host's network). Its keys, peers and OpenVPN material live on volumes and survive. **Do it
+on v2.2.23 or later.** The rebuilt image adds ECDSA and RSA host keys beside an older jump
+host's lone ed25519 key, and before v2.2.23 the backend asked for ECDSA first and refused
+it as a mismatch, which cut every host off. The card shows the jump
 host's OpenSSH and says plainly when it is the thing in the way.
 
 ## Host requirements at a glance
