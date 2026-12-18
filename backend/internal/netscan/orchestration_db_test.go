@@ -183,7 +183,7 @@ func TestRollupShowsOnlyAHostsLatestPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, _ := st.CreateNetScan(ctx, uuid.New(), &h.ID, nil, "10.0.2.9", models.NetPathLAN, nil, "t", false)
+	old, _ := st.CreateNetScan(ctx, uuid.New(), &h.ID, nil, "10.10.0.9", models.NetPathLAN, nil, "t", false)
 	if err := st.CompleteNetScan(ctx, old, store.NetScanResult{Status: models.NetScanCompleted}); err != nil {
 		t.Fatal(err)
 	}

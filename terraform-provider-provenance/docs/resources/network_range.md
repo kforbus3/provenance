@@ -17,7 +17,7 @@ misconfiguration checks). Requires `System.Configure`. Supports
 ```terraform
 resource "prov_network_range" "lab" {
   name = "lab LAN"
-  cidr = "10.0.2.0/24"
+  cidr = "10.10.0.0/24"
   note = "switches, printers, IoT"
 }
 ```
@@ -27,8 +27,8 @@ resource "prov_network_range" "lab" {
 ### Required
 
 - `name` (String) Display name.
-- `cidr` (String) The network in canonical CIDR form, e.g. `10.0.2.0/24` (not
-  `10.0.2.5/24`, which plan rejects because the API stores the network address). At
+- `cidr` (String) The network in canonical CIDR form, e.g. `10.10.0.0/24` (not
+  `10.10.0.5/24`, which plan rejects because the API stores the network address). At
   most 1024 addresses; loopback, link-local and multicast are refused.
 
 ### Optional

@@ -59,7 +59,7 @@ func (r *networkRangeResource) Schema(_ context.Context, _ resource.SchemaReques
 			"name": schema.StringAttribute{Required: true, MarkdownDescription: "Display name."},
 			"cidr": schema.StringAttribute{
 				Required: true,
-				MarkdownDescription: "The network in canonical CIDR form, e.g. `10.0.2.0/24` (not `10.0.2.5/24`). " +
+				MarkdownDescription: "The network in canonical CIDR form, e.g. `10.10.0.0/24` (not `10.10.0.5/24`). " +
 					"At most 1024 addresses; loopback, link-local and multicast are refused.",
 				Validators: []validator.String{canonicalCIDR{}},
 			},
@@ -76,7 +76,7 @@ func (r *networkRangeResource) Schema(_ context.Context, _ resource.SchemaReques
 }
 
 // canonicalCIDR refuses a CIDR the API would store differently. The API masks
-// host bits away, so 10.0.2.5/24 would come back as 10.0.2.0/24 and Terraform would
+// host bits away, so 10.10.0.5/24 would come back as 10.10.0.0/24 and Terraform would
 // report an inconsistent result after apply; saying so at plan time is kinder.
 type canonicalCIDR struct{}
 
@@ -93,7 +93,7 @@ func (canonicalCIDR) ValidateString(_ context.Context, req validator.StringReque
 	p, err := netip.ParsePrefix(raw)
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(req.Path, "Invalid CIDR",
-			fmt.Sprintf("%q is not CIDR notation (e.g. 10.0.2.0/24; a single address is 10.0.2.40/32).", raw))
+			fmt.Sprintf("%q is not CIDR notation (e.g. 10.10.0.0/24; a single address is 10.10.0.40/32).", raw))
 		return
 	}
 	if m := p.Masked(); m.String() != raw {

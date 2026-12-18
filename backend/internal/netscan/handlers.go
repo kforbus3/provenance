@@ -273,7 +273,7 @@ func ValidateRange(raw string) (string, error) {
 	if err != nil {
 		addr, aerr := netip.ParseAddr(raw)
 		if aerr != nil {
-			return "", fmt.Errorf("%q is not a network (use CIDR notation, e.g. 10.0.2.0/24)", raw)
+			return "", fmt.Errorf("%q is not a network (use CIDR notation, e.g. 10.10.0.0/24)", raw)
 		}
 		pfx = netip.PrefixFrom(addr, addr.BitLen())
 	}

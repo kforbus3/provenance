@@ -261,8 +261,8 @@ pveum user token add provenance@pve audit --privsep 0
 then enter the API URL (`https://<node>:8006`), the token ID (`provenance@pve!audit`) and its
 secret on the page. A node's certificate is issued by the cluster's own CA, which no system
 trusts: paste `/etc/pve/pve-root-ca.pem` into **Cluster CA certificate**, and the connection is
-verified against it — chain and host name, so use a name the certificate carries (`vhost`,
-`vhost.homenet.com`, or its address). Certificate verification is never switched off. The secret
+verified against it — chain and host name, so use a name the certificate carries (`hypervisor`,
+`hypervisor.example.com`, or its address). Certificate verification is never switched off. The secret
 is stored sealed and is never returned.
 
 Every ten minutes Provenance reads:

@@ -116,7 +116,7 @@ func cmdNetScan(ctx context.Context, args []string) error {
 		disabled := false
 		fs := flag.NewFlagSet("netscan range-add", flag.ContinueOnError)
 		fs.StringVar(&name, "name", "", "range name")
-		fs.StringVar(&cidr, "cidr", "", "network, e.g. 10.0.2.0/24 (at most 1024 addresses)")
+		fs.StringVar(&cidr, "cidr", "", "network, e.g. 10.10.0.0/24 (at most 1024 addresses)")
 		fs.StringVar(&note, "note", "", "free-text note")
 		fs.BoolVar(&disabled, "disabled", false, "create it excluded from scheduled range scans")
 		if err := fs.Parse(rest); err != nil {

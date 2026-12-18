@@ -173,11 +173,11 @@ def test_target_refusals(bad):
 
 
 def test_target_canonicalised():
-    assert validate_target(" 10.0.2.5 ") == "10.0.2.5"
+    assert validate_target(" 10.10.0.5 ") == "10.10.0.5"
 
 
 def test_cidr_size_cap():
-    assert str(validate_cidr("10.0.2.0/24")) == "10.0.2.0/24"
+    assert str(validate_cidr("10.10.0.0/24")) == "10.10.0.0/24"
     with pytest.raises(ValueError):
         validate_cidr("10.0.0.0/16")
     with pytest.raises(ValueError):

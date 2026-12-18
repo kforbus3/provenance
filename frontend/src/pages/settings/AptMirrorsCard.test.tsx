@@ -15,7 +15,7 @@ import { getAptMirrors, saveAptMirrorSettings } from "../../api/aptMirrors";
 import { AptMirrorsCard } from "./AptMirrorsCard";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
-const repo = "http://repo.homenet.com/";
+const repo = "http://repo.example.com/";
 
 function renderCard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

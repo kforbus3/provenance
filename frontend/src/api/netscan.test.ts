@@ -55,7 +55,7 @@ describe("netSevColor", () => {
 
 function device(over: Partial<ExposureHost> = {}): ExposureHost {
   return {
-    key: "host:1", hostId: "1", hostname: "coreswitch", addresses: ["10.0.2.111"], paths: ["lan", "range"],
+    key: "host:1", hostId: "1", hostname: "coreswitch", addresses: ["10.10.0.111"], paths: ["lan", "range"],
     status: "completed", openPorts: 2, total: 1, critical: 0, high: 0, medium: 0, low: 1, unexpected: 0,
     lastScanned: "2026-12-05T22:00:00Z", listenersKnown: false, listeningNotReachable: [], sources: [],
     ports: [
@@ -83,10 +83,10 @@ describe("exposureMatches", () => {
   });
 
   it("finds a device by name, any address, or anything about one of its ports", () => {
-    for (const q of ["coreSWITCH", "10.0.2.111", "8291", "22/tcp", "winbox", "openssh", "routeros"]) {
+    for (const q of ["coreSWITCH", "10.10.0.111", "8291", "22/tcp", "winbox", "openssh", "routeros"]) {
       expect(exposureMatches(device(), { ...all, q }), q).toBe(true);
     }
-    expect(exposureMatches(device({ addresses: ["10.0.2.111", "10.100.0.4"] }), { ...all, q: "10.100" })).toBe(true);
+    expect(exposureMatches(device({ addresses: ["10.10.0.111", "10.100.0.4"] }), { ...all, q: "10.100" })).toBe(true);
     expect(exposureMatches(device(), { ...all, q: "nginx" })).toBe(false);
   });
 
@@ -99,6 +99,6 @@ describe("exposureMatches", () => {
 describe("exposureLabel", () => {
   it("uses the host name, else the first address", () => {
     expect(exposureLabel(device())).toBe("coreswitch");
-    expect(exposureLabel(device({ hostname: undefined, addresses: ["10.0.2.5"] }))).toBe("10.0.2.5");
+    expect(exposureLabel(device({ hostname: undefined, addresses: ["10.10.0.5"] }))).toBe("10.10.0.5");
   });
 });

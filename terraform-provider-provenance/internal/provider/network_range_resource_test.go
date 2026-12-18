@@ -11,8 +11,8 @@ import (
 
 func TestCanonicalCIDR(t *testing.T) {
 	for in, wantErr := range map[string]bool{
-		"10.0.2.0/24": false, "10.0.2.40/32": false, "2001:db8::/120": false,
-		"10.0.2.5/24": true, "10.0.2.40": true, "nonsense": true,
+		"10.10.0.0/24": false, "10.10.0.40/32": false, "2001:db8::/120": false,
+		"10.10.0.5/24": true, "10.10.0.40": true, "nonsense": true,
 	} {
 		resp := &validator.StringResponse{}
 		canonicalCIDR{}.ValidateString(context.Background(), validator.StringRequest{
