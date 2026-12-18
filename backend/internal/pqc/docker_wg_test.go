@@ -219,3 +219,36 @@ func TestDockerWireGuardMismatchedKeyRevertsBothEnds(t *testing.T) {
 		t.Fatal("tunnel did not come back after both ends reverted")
 	}
 }
+
+// A host enrolled before Provenance recorded WireGuard keys: the probe must name
+// the host's key from the host itself — with the interface up, and from the
+// private key in its config when it is down — and the jump host's existing
+// peer-file check must accept that key and refuse any other.
+func TestDockerProbeReportsWireGuardKeyTheJumpHostConfirms(t *testing.T) {
+	needDocker(t)
+	hub, host, hostPub := startWGPair(t)
+
+	if got := ParseProbe(host.sh(ProbeScript("wgprov"))).WGPublicKey; got != hostPub {
+		t.Fatalf("interface up: probe reported %q, host key is %q", got, hostPub)
+	}
+	host.sh("wg-quick down wgprov >/dev/null 2>&1; true")
+	if got := ParseProbe(host.sh(ProbeScript("wgprov"))).WGPublicKey; got != hostPub {
+		t.Fatalf("interface down: probe reported %q, host key is %q", got, hostPub)
+	}
+	if got := ParseProbe(hub.sh(ProbeScript("wgprov"))).WGPublicKey; got != "" {
+		t.Fatalf("a box with no such interface reported key %q", got)
+	}
+
+	backup, _, err := JumpPSKChange("j-learn-0001", "wg0", "host-a", hostPub, 2*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := hub.sh(backup); !strings.Contains(out, "PQC_BACKED_UP") {
+		t.Fatalf("jump host refused the host's real key: %s", out)
+	}
+	other := strings.TrimSpace(hub.sh("wg genkey | wg pubkey"))
+	backup, _, _ = JumpPSKChange("j-learn-0002", "wg0", "host-a", other, 2*time.Minute)
+	if out, err := hub.try(backup); err == nil || !strings.Contains(out, "PQC_JUMP_PEER_KEY_MISMATCH") {
+		t.Fatalf("jump host accepted a key its peer does not carry (err=%v): %s", err, out)
+	}
+}

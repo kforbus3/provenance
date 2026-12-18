@@ -3,6 +3,7 @@ package pqc
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -33,6 +34,36 @@ var wgKeyRe = regexp.MustCompile(`^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=$`)
 // pre-shared: all are 32 bytes in base64). Anything interpolated into a root shell
 // script is checked against this first.
 func ValidWGKey(s string) bool { return wgKeyRe.MatchString(s) }
+
+// errNoWGKey is what is left when neither the database nor the host can name the
+// host's WireGuard key. Only re-enrolment fixes that.
+var errNoWGKey = errors.New("no recorded WireGuard public key")
+
+// wgHostKey decides which public key a WireGuard change names the host by.
+//
+// The recorded key wins. Without one, the key the host reports is used, and
+// learned says so: hosts enrolled before migration 0039 (v0.17.0) have an empty
+// wg_public_key, and refusing them sent every such host to re-enrolment for a key
+// it was holding all along. A learned key is not trusted on the host's word
+// alone: the jump host's backup step refuses any key its peer file does not
+// carry (PQC_JUMP_PEER_KEY_MISMATCH), so it is only kept once both ends agree.
+func wgHostKey(recorded, reported string) (key string, learned bool, err error) {
+	if ValidWGKey(recorded) {
+		return recorded, false, nil
+	}
+	if ValidWGKey(reported) {
+		return reported, true, nil
+	}
+	return "", false, errNoWGKey
+}
+
+// shortKey abbreviates a WireGuard public key for a progress line.
+func shortKey(k string) string {
+	if len(k) <= 10 {
+		return k
+	}
+	return k[:10] + "…"
+}
 
 var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 var peerNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)

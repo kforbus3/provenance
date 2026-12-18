@@ -25,6 +25,7 @@ const (
 	keyDirective = "PQC_KEX_DIRECTIVES"
 	keyWG        = "PQC_WG"
 	keyWGPSK     = "PQC_WG_PSK"
+	keyWGPub     = "PQC_WG_PUB"
 	keyOVPN      = "PQC_OVPN_CLIENT"
 )
 
@@ -41,6 +42,10 @@ echo "%[6]s=$(grep -HinE '^[[:space:]]*KexAlgorithms' /etc/ssh/sshd_config /etc/
 if [ -f /etc/wireguard/%[7]s.conf ]; then
   echo "%[8]s=yes"
   if grep -q '^[[:space:]]*PresharedKey' /etc/wireguard/%[7]s.conf; then echo "%[9]s=yes"; else echo "%[9]s=no"; fi
+  # The host's own public key, from the interface or, if it is down, derived from
+  # the private key in its config. Public, so safe to print; the private key only
+  # ever travels down a pipe into wg pubkey.
+  echo "%[12]s=$(wg show %[7]s public-key 2>/dev/null || sed -n 's/^[[:space:]]*PrivateKey[[:space:]]*=[[:space:]]*//p' /etc/wireguard/%[7]s.conf | head -1 | wg pubkey 2>/dev/null)"
 else
   echo "%[8]s=no"
 fi
@@ -49,7 +54,7 @@ if [ -f /etc/openvpn/prov/client.ovpn ]; then
   echo "%[10]s=$(sed -n 's/^tls-groups[[:space:]]*//p' /etc/openvpn/prov/client.ovpn | head -1)"
 fi
 echo PQC_PROBE_OK`,
-		keyOpenSSH, keyOpenSSL, keyOVPNSSL, keySupported, keySSHDKex, keyDirective, wgIface, keyWG, keyWGPSK, keyOVPN, DropIn)
+		keyOpenSSH, keyOpenSSL, keyOVPNSSL, keySupported, keySSHDKex, keyDirective, wgIface, keyWG, keyWGPSK, keyOVPN, DropIn, keyWGPub)
 }
 
 // Probe is a parsed ProbeScript.
@@ -62,9 +67,12 @@ type Probe struct {
 	Directives string   // every KexAlgorithms line in the sshd config, file:line:text
 	HasWG      bool
 	HasWGPSK   bool
-	OVPNGroups string // tls-groups in the host's OpenVPN client config
-	Ours       bool   // Provenance's directive is present (drop-in or top block)
-	OK         bool
+	// WGPublicKey is the public key the host's own WireGuard private key yields.
+	// It is how a host enrolled before Provenance recorded these keys gets one.
+	WGPublicKey string
+	OVPNGroups  string // tls-groups in the host's OpenVPN client config
+	Ours        bool   // Provenance's directive is present (drop-in or top block)
+	OK          bool
 }
 
 func splitList(s string) []string {
@@ -80,17 +88,18 @@ func splitList(s string) []string {
 // ParseProbe reads ProbeScript output.
 func ParseProbe(out string) Probe {
 	return Probe{
-		OpenSSH:    Marker(out, keyOpenSSH),
-		OpenSSL:    Marker(out, keyOpenSSL),
-		OVPNSSL:    Marker(out, keyOVPNSSL),
-		Supported:  splitList(Marker(out, keySupported)),
-		SSHDKex:    splitList(Marker(out, keySSHDKex)),
-		Directives: Marker(out, keyDirective),
-		HasWG:      Marker(out, keyWG) == "yes",
-		HasWGPSK:   Marker(out, keyWGPSK) == "yes",
-		OVPNGroups: Marker(out, keyOVPN),
-		Ours:       Marker(out, "PQC_OURS") == "yes",
-		OK:         HasMarker(out, "PQC_PROBE_OK"),
+		OpenSSH:     Marker(out, keyOpenSSH),
+		OpenSSL:     Marker(out, keyOpenSSL),
+		OVPNSSL:     Marker(out, keyOVPNSSL),
+		Supported:   splitList(Marker(out, keySupported)),
+		SSHDKex:     splitList(Marker(out, keySSHDKex)),
+		Directives:  Marker(out, keyDirective),
+		HasWG:       Marker(out, keyWG) == "yes",
+		HasWGPSK:    Marker(out, keyWGPSK) == "yes",
+		WGPublicKey: Marker(out, keyWGPub),
+		OVPNGroups:  Marker(out, keyOVPN),
+		Ours:        Marker(out, "PQC_OURS") == "yes",
+		OK:          HasMarker(out, "PQC_PROBE_OK"),
 	}
 }
 
