@@ -691,9 +691,14 @@ func (s *Service) applyWireGuard(ctx context.Context, h *models.Host, host *targ
 		_ = s.st.SetHostWGPSK(ctx, h.ID, "", "")
 		return "none", nil
 	}
-	hostPub, err := s.st.GetHostWGPublicKey(ctx, h.ID)
-	if err != nil || !ValidWGKey(hostPub) {
-		return "", fmt.Errorf("no recorded WireGuard public key for %s; re-enroll it", h.Hostname)
+	recorded, _ := s.st.GetHostWGPublicKey(ctx, h.ID)
+	hostPub, learned, err := wgHostKey(recorded, probe.WGPublicKey)
+	if err != nil {
+		return "", fmt.Errorf("%w for %s, and the host did not report one; re-enroll it", err, h.Hostname)
+	}
+	if learned {
+		step("overlay: no WireGuard public key on record (enrolled before Provenance kept them); "+
+			"the host reports %s, used only if the jump host's peer for %s carries the same key", shortKey(hostPub), h.Hostname)
 	}
 	psk := ""
 	if want {
@@ -716,7 +721,21 @@ func (s *Service) applyWireGuard(ctx context.Context, h *models.Host, host *targ
 	// Hub first. From here only the new key completes a NEW handshake; the session
 	// in progress carries on, so nothing drops until the host re-keys.
 	if err := jump.stage(ctx, jBackup, jChange, psk); err != nil {
+		if learned && strings.Contains(err.Error(), "PQC_JUMP_PEER_KEY_MISMATCH") {
+			return "", fmt.Errorf("%s reports WireGuard key %s but the jump host's peer for it has a different one; "+
+				"nothing was changed: re-enroll it", h.Hostname, shortKey(hostPub))
+		}
 		return "", err
+	}
+	if learned {
+		// The jump host's backup step has just checked its peer file names this key,
+		// so two independent sources agree: the host's own private key and the
+		// hub's peer. That is a fact worth keeping whatever happens next.
+		if err := s.st.SetHostWGPublicKey(ctx, h.ID, hostPub); err != nil {
+			res.Warnings = append(res.Warnings, "could not record the host's WireGuard public key: "+err.Error())
+		} else {
+			step("overlay: recorded the host's WireGuard public key; the jump host's peer matches it")
+		}
 	}
 	if st, err := jump.await(ctx, jToken, jChange.Window); err != nil || st.State != StateApplied {
 		jump.revertNow(ctx, jToken)
