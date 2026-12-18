@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.24 — 2026-12-17
 
 ### Post-quantum policy refused every host enrolled before v0.17.0
 
@@ -26,6 +26,13 @@ pre-shared key was left off.
   A recorded key still takes priority.
 - Recording the key also fills the gap a standby jump host would have hit, because it rebuilds
   its peer list from these keys on failover.
+
+### Examples use documentation addresses
+
+Placeholders, help text, examples and test fixtures added since the last cleanup used real
+values from the development network. They now use documentation values (`10.10.0.0/24`,
+`example.com`, `control01`, `hypervisor`). No behaviour changes; migration 0123 differs only
+in a SQL comment.
 
 ---
 
