@@ -33,14 +33,14 @@ describe("the Proxmox page", () => {
 
   it("shows each guest's fullest filesystem, its backup state, and orphaned storage", async () => {
     vi.mocked(getProxmox).mockResolvedValue({ running: false,
-      settings: { enabled: true, apiUrl: "https://vhost:8006", tokenId: "provenance@pve!audit", secretSet: true },
+      settings: { enabled: true, apiUrl: "https://hypervisor:8006", tokenId: "provenance@pve!audit", secretSet: true },
       snapshot: {
-        syncedAt: daysAgo(0), version: "9.3.1", nodes: ["vhost"],
+        syncedAt: daysAgo(0), version: "9.3.1", nodes: ["hypervisor"],
         guests: [
-          { vmid: 109, node: "vhost", name: "HomeAssistant", type: "qemu", status: "running", agent: true,
+          { vmid: 109, node: "hypervisor", name: "HomeAssistant", type: "qemu", status: "running", agent: true,
             filesystems: [{ mount: "/mnt/data", type: "ext4", total: 32 * 2 ** 30, used: 31 * 2 ** 30 }],
             backups: 2, backupJob: "sun 01:00", lastBackupAt: daysAgo(3) },
-          { vmid: 124, node: "vhost", name: "devbox", type: "qemu", status: "running", agent: true, hostname: "devbox",
+          { vmid: 124, node: "hypervisor", name: "devbox", type: "qemu", status: "running", agent: true, hostname: "devbox",
             matchBy: "address", filesystems: [], backups: 1, backupJob: "sun 01:00", lastBackupAt: daysAgo(17) },
         ],
         orphans: [{ kind: "backup", storage: "nas_backup_10g", volid: "nas_backup_10g:backup/vzdump-qemu-100.vma.zst",
@@ -59,18 +59,18 @@ describe("the Proxmox page", () => {
   // call a VM "never backed up" when it simply cannot tell.
   it("reads a read-only token's backups from the job logs and says what it cannot see", async () => {
     const base = {
-      syncedAt: daysAgo(0), version: "9.3.1", nodes: ["vhost"], orphans: [],
+      syncedAt: daysAgo(0), version: "9.3.1", nodes: ["hypervisor"], orphans: [],
       guests: [
-        { vmid: 101, node: "vhost", name: "GitLab", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+        { vmid: 101, node: "hypervisor", name: "GitLab", type: "qemu" as const, status: "running", agent: true, filesystems: [],
           backups: 0, backupJob: "sun 01:00", lastBackupAt: daysAgo(3) },
-        { vmid: 124, node: "vhost", name: "devbox", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+        { vmid: 124, node: "hypervisor", name: "devbox", type: "qemu" as const, status: "running", agent: true, filesystems: [],
           backups: 0, backupJob: "sun 01:00", lastBackupAt: daysAgo(10), backupFailedAt: daysAgo(3),
           backupError: "No space left on device" },
-        { vmid: 125, node: "vhost", name: "IDS", type: "qemu" as const, status: "running", agent: true, filesystems: [],
+        { vmid: 125, node: "hypervisor", name: "IDS", type: "qemu" as const, status: "running", agent: true, filesystems: [],
           backups: 0, backupJob: "sun 01:00" },
       ],
     };
-    const settings = { enabled: true, apiUrl: "https://vhost:8006", tokenId: "provenance@pve!audit", secretSet: true };
+    const settings = { enabled: true, apiUrl: "https://hypervisor:8006", tokenId: "provenance@pve!audit", secretSet: true };
     vi.mocked(getProxmox).mockResolvedValue({ running: false, settings,
       snapshot: { ...base, backupHistory: true, archivesVisible: false, disksVisible: false } });
     const { unmount } = renderPage();

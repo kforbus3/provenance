@@ -23,7 +23,7 @@ describe("CA rotation on the Certificates page", () => {
     vi.spyOn(api, "getCARotation").mockResolvedValue({
       signingId: "old", pendingId: "new", jumpTrustsPending: false, outOfSync: 1,
       hosts: [
-        { hostId: "1", hostname: "vhost", inSync: true },
+        { hostId: "1", hostname: "hypervisor", inSync: true },
         { hostId: "2", hostname: "gitlab", inSync: false, error: "unreachable: dial jump host" },
       ],
     });

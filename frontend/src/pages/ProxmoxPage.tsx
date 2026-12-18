@@ -111,7 +111,7 @@ function SetupCard({ settings, onSaved }: { settings: ProxmoxSettings; onSaved: 
       <Stack spacing={1.5}>
         <FormControlLabel control={<Switch checked={draft.enabled} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />}
           label="Sync from Proxmox" />
-        <TextField size="small" label="API URL" placeholder="https://vhost:8006" value={draft.apiUrl}
+        <TextField size="small" label="API URL" placeholder="https://hypervisor:8006" value={draft.apiUrl}
           onChange={(e) => setDraft({ ...draft, apiUrl: e.target.value })} />
         <TextField size="small" label="Token ID" placeholder="provenance@pve!audit" value={draft.tokenId}
           onChange={(e) => setDraft({ ...draft, tokenId: e.target.value })} />
@@ -219,7 +219,7 @@ export function ProxmoxPage() {
           Proxmox lists backup archives only to a token that may also create backups ({"Datastore.AllocateSpace"} and
           {" VM.Backup"}), and disk volumes only to one that may change disks ({"VM.Config.Disk"}). This token is
           read-only, so last backups come from the backup jobs' logs, and leftover disks and backups of deleted VMs
-          {" "}are not listed. To see them, grant those privileges to the token on vhost — it would then no longer be
+          {" "}are not listed. To see them, grant those privileges to the token on hypervisor — it would then no longer be
           read-only.
         </Alert>
       )}

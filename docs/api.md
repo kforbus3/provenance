@@ -1129,7 +1129,7 @@ jump host polls this to self-trust the CA.
 → the rotation status:
 ```json
 { "signingId": "<id>", "pendingId": "<id>", "jumpTrustsPending": false,
-  "hosts": [ { "hostname": "vhost", "inSync": true } ], "outOfSync": 0,
+  "hosts": [ { "hostname": "hypervisor", "inSync": true } ], "outOfSync": 0,
   "promoted": false, "note": "…" }
 ```
 `rotate` returns `409` while a rotation is pending; `retire` returns `409` for the

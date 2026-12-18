@@ -278,7 +278,7 @@ func TestAlreadyOnTargetStaysANoOpWithoutRemoveOld(t *testing.T) {
 // Provenance host.
 func TestRetireOnAControlPlaneHostIsRefusedWithoutConfirmation(t *testing.T) {
 	svc := &Service{cfg: &config.Config{}}
-	host := &models.Host{Hostname: "sshman", SSHUser: "prov", Tags: []string{"control-plane"}}
+	host := &models.Host{Hostname: "control01", SSHUser: "prov", Tags: []string{"control-plane"}}
 
 	_, err := svc.MigrateLoginAccount(context.Background(), host,
 		MigrateOptions{User: "prov", RemoveOld: true})
