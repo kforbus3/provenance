@@ -10,7 +10,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/models"
 )
 
-// The production arrangement behind "router and 10.0.2.1 listed twice": hosts with no
+// The production arrangement behind "router and 10.10.0.1 listed twice": hosts with no
 // address configured, known only by the monitor's interface list or by the address
 // their own LAN scan resolved to, and range scans that recorded bare IPs.
 func TestNetScanAddressIndexMatchesRangeScansToHosts(t *testing.T) {

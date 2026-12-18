@@ -32,49 +32,49 @@ func byKey(hosts []ExposureHost) map[string]ExposureHost {
 }
 
 // The bug as reported: the gateway was listed as the managed host "router" and again
-// as "10.0.2.1" from the range scan, and the switch scanned on both paths was listed
+// as "10.10.0.1" from the range scan, and the switch scanned on both paths was listed
 // twice with the same ports.
 func TestCombineExposureOneEntryPerDevice(t *testing.T) {
 	router, coreswitch := uuid.New(), uuid.New()
 	idx := store.HostAddressIndex{
-		ByAddr: map[string]uuid.UUID{"10.0.2.1": router, "10.0.2.111": coreswitch},
+		ByAddr: map[string]uuid.UUID{"10.10.0.1": router, "10.10.0.111": coreswitch},
 		Names:  map[uuid.UUID]string{router: "router", coreswitch: "coreswitch"},
 	}
 	sshFinding := models.NetFinding{TemplateID: "ssh-weak-algo", Name: "Weak SSH algorithms", Severity: "low", Port: 22, Proto: "tcp"}
 	scans := []models.NetScan{
 		// coreswitch's own LAN scan, in October: it knows the owning process.
-		scanOf(&coreswitch, "coreswitch", "10.0.2.111", models.NetPathLAN, models.NetScanCompleted, at(2, 0),
+		scanOf(&coreswitch, "coreswitch", "10.10.0.111", models.NetPathLAN, models.NetScanCompleted, at(2, 0),
 			[]models.NetService{
 				{Port: 22, Proto: "tcp", Service: "ssh", Product: "OpenSSH", Process: "sshd"},
 				{Port: 8291, Proto: "tcp", Service: "winbox", Unexpected: true},
 			},
 			[]models.NetFinding{sshFinding}),
 		// The range scan today: unattached, no process, one port the host scan missed.
-		scanOf(nil, "", "10.0.2.111", models.NetPathRange, models.NetScanCompleted, at(5, 22),
+		scanOf(nil, "", "10.10.0.111", models.NetPathRange, models.NetScanCompleted, at(5, 22),
 			[]models.NetService{
 				{Port: 22, Proto: "tcp", Service: "ssh", Version: "ROSSSH"},
 				{Port: 443, Proto: "tcp", Service: "https", TLS: true},
 			},
 			[]models.NetFinding{sshFinding, {TemplateID: "expired-ssl", Name: "Expired SSL", Severity: "medium", Port: 443, Proto: "tcp"}}),
 		// The router has never had a host scan; only the range found it.
-		scanOf(nil, "", "10.0.2.1", models.NetPathRange, models.NetScanCompleted, at(5, 23),
+		scanOf(nil, "", "10.10.0.1", models.NetPathRange, models.NetScanCompleted, at(5, 23),
 			[]models.NetService{{Port: 53, Proto: "tcp", Service: "dns"}}, nil),
 		// An address no host claims stays its own entry.
-		scanOf(nil, "", "10.0.2.5", models.NetPathRange, models.NetScanCompleted, at(5, 23),
+		scanOf(nil, "", "10.10.0.5", models.NetPathRange, models.NetScanCompleted, at(5, 23),
 			[]models.NetService{{Port: 80, Proto: "tcp", Service: "http"}}, nil),
 	}
 	got := CombineExposure(scans, idx)
 	if len(got) != 3 {
-		t.Fatalf("got %d entries, want 3 (coreswitch, router, 10.0.2.5): %+v", len(got), got)
+		t.Fatalf("got %d entries, want 3 (coreswitch, router, 10.10.0.5): %+v", len(got), got)
 	}
 	m := byKey(got)
 
 	r, ok := m["host:"+router.String()]
 	if !ok || r.Hostname != "router" || r.HostID == nil || *r.HostID != router {
-		t.Fatalf("10.0.2.1 was not attributed to router: %+v", got)
+		t.Fatalf("10.10.0.1 was not attributed to router: %+v", got)
 	}
-	if _, dup := m["addr:10.0.2.1"]; dup {
-		t.Fatal("10.0.2.1 listed separately from router")
+	if _, dup := m["addr:10.10.0.1"]; dup {
+		t.Fatal("10.10.0.1 listed separately from router")
 	}
 
 	c := m["host:"+coreswitch.String()]
@@ -111,7 +111,7 @@ func TestCombineExposureOneEntryPerDevice(t *testing.T) {
 	if c.Status != models.NetScanCompleted || !c.LastScanned.Equal(*at(5, 22)) {
 		t.Errorf("status %q last %v", c.Status, c.LastScanned)
 	}
-	if a := m["addr:10.0.2.5"]; a.HostID != nil || a.Hostname != "" || a.OpenPorts != 1 {
+	if a := m["addr:10.10.0.5"]; a.HostID != nil || a.Hostname != "" || a.OpenPorts != 1 {
 		t.Errorf("unclaimed address = %+v", a)
 	}
 	// Worst first: coreswitch (a medium) leads.
@@ -131,9 +131,9 @@ func TestCombineExposureReachability(t *testing.T) {
 	}
 	overlay := scanOf(&h, "db", "10.100.0.9", models.NetPathOverlay, models.NetScanUnreachable, at(5, 10), nil, nil)
 	overlay.Reason = "tunnel down"
-	lan := scanOf(&h, "db", "10.0.2.9", models.NetPathRange, models.NetScanCompleted, at(5, 9),
+	lan := scanOf(&h, "db", "10.10.0.9", models.NetPathRange, models.NetScanCompleted, at(5, 9),
 		[]models.NetService{{Port: 22, Proto: "tcp"}}, nil)
-	older := scanOf(&h, "db", "10.0.2.9", models.NetPathLAN, models.NetScanCompleted, at(1, 9), nil, nil)
+	older := scanOf(&h, "db", "10.10.0.9", models.NetPathLAN, models.NetScanCompleted, at(1, 9), nil, nil)
 	older.Listeners, older.ListenersKnown = listeners, true
 
 	got := CombineExposure([]models.NetScan{overlay, lan, older}, idx)

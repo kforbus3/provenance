@@ -21,7 +21,7 @@ import (
 // A device can be reached by several scans -- its own host scan (overlay or LAN) and
 // a range scan of each address it answers on -- and the page used to list each as
 // its own row, with a second table listing every port of every scan. The gateway
-// appeared as "router" and again as "10.0.2.1"; a switch scanned both ways appeared
+// appeared as "router" and again as "10.10.0.1"; a switch scanned both ways appeared
 // twice with the same five ports. CombineExposure groups the latest scan from every
 // source by the device behind it and merges what they saw: each port and finding
 // once, with the scans that saw it, so a port reachable on the LAN but not over the
@@ -188,7 +188,7 @@ func CombineExposure(scans []models.NetScan, idx store.HostAddressIndex) []Expos
 }
 
 // deviceLess orders named hosts by name, then bare addresses numerically (so
-// 10.0.2.9 comes before 10.0.2.10).
+// 10.10.0.9 comes before 10.10.0.10).
 func deviceLess(x, y ExposureHost) bool {
 	if (x.Hostname != "") != (y.Hostname != "") {
 		return x.Hostname != ""

@@ -16,7 +16,7 @@ import (
 //
 // A range scan records the IP it found and nothing else, and most hosts have no
 // address configured (the LAN path resolves the hostname at scan time), so without
-// this a range scan of the gateway listed "10.0.2.1" beside the managed host
+// this a range scan of the gateway listed "10.10.0.1" beside the managed host
 // "router" -- the same device twice. The index is what lets the exposure view, a
 // host's own page and new range scans recognise the device behind an address.
 type HostAddressIndex struct {

@@ -15,7 +15,7 @@ ALTER TABLE host_inventory
     ADD COLUMN IF NOT EXISTS apt_sources_checked_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS apt_mirror_checks (
-    mirror_uri    TEXT        NOT NULL,             -- as hosts reference it, e.g. http://repo.homenet.com/
+    mirror_uri    TEXT        NOT NULL,             -- as hosts reference it, e.g. http://repo.example.com/
     suite         TEXT        NOT NULL,             -- trixie-security
     upstream_uri  TEXT        NOT NULL DEFAULT '',  -- the official archive it was compared with
     checked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),

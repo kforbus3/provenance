@@ -399,9 +399,9 @@ func TestAMirrorAlertWaitsOutANormalSync(t *testing.T) {
 	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 	behind := []store.AptBehind{{Package: "openssl", Mirror: "3.5.1-1", Upstream: "3.5.4-1"}}
 	list := []store.AptMirrorCheck{
-		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie-security", Outdated: 1, Behind: behind, BehindSince: ago(2 * time.Hour)},
-		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie-updates", Outdated: 1, Behind: behind, BehindSince: ago(31 * time.Hour)},
-		{MirrorURI: "http://repo.homenet.com/", Suite: "trixie", Outdated: 4, Behind: behind, BehindSince: ago(80 * time.Hour)},
+		{MirrorURI: "http://repo.example.com/", Suite: "trixie-security", Outdated: 1, Behind: behind, BehindSince: ago(2 * time.Hour)},
+		{MirrorURI: "http://repo.example.com/", Suite: "trixie-updates", Outdated: 1, Behind: behind, BehindSince: ago(31 * time.Hour)},
+		{MirrorURI: "http://repo.example.com/", Suite: "trixie", Outdated: 4, Behind: behind, BehindSince: ago(80 * time.Hour)},
 		{MirrorURI: "http://other.lan/", Suite: "bookworm-security", Error: "mirror: GET …: 502", ErrorSince: ago(13 * time.Hour)},
 		{MirrorURI: "http://other.lan/", Suite: "bookworm", Error: "mirror: timeout", ErrorSince: ago(time.Hour)},
 	}
@@ -412,11 +412,11 @@ func TestAMirrorAlertWaitsOutANormalSync(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("conditions = %+v", got)
 	}
-	if c := got["http://repo.homenet.com/|trixie-updates"]; c.Level != LevelWarning ||
-		c.Title != "repo.homenet.com trixie-updates: mirror behind upstream" || !strings.Contains(c.Body, "openssl 3.5.1-1 < 3.5.4-1") {
+	if c := got["http://repo.example.com/|trixie-updates"]; c.Level != LevelWarning ||
+		c.Title != "repo.example.com trixie-updates: mirror behind upstream" || !strings.Contains(c.Body, "openssl 3.5.1-1 < 3.5.4-1") {
 		t.Errorf("31h behind: %+v", c)
 	}
-	if c := got["http://repo.homenet.com/|trixie"]; c.Level != LevelCritical || !strings.Contains(c.Body, "and 3 more") {
+	if c := got["http://repo.example.com/|trixie"]; c.Level != LevelCritical || !strings.Contains(c.Body, "and 3 more") {
 		t.Errorf("80h behind: %+v", c)
 	}
 	if c := got["http://other.lan/|bookworm-security"]; c.Level != LevelWarning || !strings.Contains(c.Title, "check failing") {
@@ -442,7 +442,7 @@ func TestProxmoxAlertsCoverWhatEnrolmentCannot(t *testing.T) {
 	hid := uuid.New()
 	snap := proxmox.Snapshot{Guests: []proxmox.Guest{
 		// Home Assistant OS: no shell, so only the hypervisor can see its disk.
-		{VMID: 109, Name: "HomeAssistant", Node: "vhost", Status: "running", Agent: true,
+		{VMID: 109, Name: "HomeAssistant", Node: "hypervisor", Status: "running", Agent: true,
 			Filesystems: []proxmox.Filesystem{{Mount: "/mnt/data", Total: 100 << 30, Used: 96 << 30}},
 			BackupJob:   "sun 01:00", LastBackupAt: ago(3 * 24 * time.Hour)},
 		// Enrolled: DiskSource covers it, with history; not raised twice.

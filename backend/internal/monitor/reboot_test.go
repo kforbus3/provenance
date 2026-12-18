@@ -149,9 +149,9 @@ func TestTheRebootCheckDoesNotWaitForTheInventoryGate(t *testing.T) {
 func unixStr(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestAptSourcesAreReadFromIndextargets(t *testing.T) {
-	out := "http://repo.homenet.com/|trixie-security|main|amd64\n" +
-		"http://repo.homenet.com/|trixie|main|amd64\n" +
-		"http://repo.homenet.com/|trixie|main|amd64\n" + // duplicate
+	out := "http://repo.example.com/|trixie-security|main|amd64\n" +
+		"http://repo.example.com/|trixie|main|amd64\n" +
+		"http://repo.example.com/|trixie|main|amd64\n" + // duplicate
 		"https://download.docker.com/linux/debian|trixie|stable|amd64\n" + // no trailing slash
 		"file:/srv/local|./|main|amd64\n" + // not a mirror
 		"DONE\n"

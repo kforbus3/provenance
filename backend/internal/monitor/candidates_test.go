@@ -17,7 +17,7 @@ func resolverSaying(err error, calls *int) func(context.Context, string) ([]stri
 		if err != nil {
 			return nil, err
 		}
-		return []string{"10.0.2.9"}, nil
+		return []string{"10.10.0.9"}, nil
 	}
 }
 
@@ -29,10 +29,10 @@ func TestAnUnresolvableHostnameIsNotRaced(t *testing.T) {
 	calls := 0
 	m := &Monitor{}
 	m.unresolvable.lookup = resolverSaying(nxdomain, &calls)
-	h := &models.Host{Hostname: "wap", Address: "10.0.2.220"}
+	h := &models.Host{Hostname: "wap", Address: "10.10.0.220"}
 
 	for i := 0; i < 3; i++ {
-		if got := m.probeCandidates(context.Background(), h); !reflect.DeepEqual(got, []string{"10.0.2.220"}) {
+		if got := m.probeCandidates(context.Background(), h); !reflect.DeepEqual(got, []string{"10.10.0.220"}) {
 			t.Fatalf("sweep %d raced %v", i+1, got)
 		}
 	}

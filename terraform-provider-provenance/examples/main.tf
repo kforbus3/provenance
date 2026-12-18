@@ -58,6 +58,6 @@ output "ci_token" {
 # Scan the lab LAN for unmanaged devices (scheduled with a "netrange" schedule).
 resource "prov_network_range" "lab" {
   name = "lab LAN"
-  cidr = "10.0.2.0/24"
+  cidr = "10.10.0.0/24"
   note = "switches, printers, IoT"
 }

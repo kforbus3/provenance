@@ -280,24 +280,24 @@ func TestAFailingMirrorKeepsWhatWasKnownAndDatesTheFailure(t *testing.T) {
 
 func TestSuitesAreMappedToTheirOfficialArchive(t *testing.T) {
 	uses := []store.AptSourceUse{
-		{URI: "http://repo.homenet.com/", Suite: "trixie", Component: "main", Arch: "amd64", Hosts: 14},
-		{URI: "http://repo.homenet.com/", Suite: "trixie", Component: "contrib", Arch: "amd64", Hosts: 3},
-		{URI: "http://repo.homenet.com/", Suite: "trixie-security", Component: "main", Arch: "amd64", Hosts: 14},
-		{URI: "http://repo.homenet.com/", Suite: "trixie-updates", Component: "main", Arch: "arm64", Hosts: 1},
+		{URI: "http://repo.example.com/", Suite: "trixie", Component: "main", Arch: "amd64", Hosts: 14},
+		{URI: "http://repo.example.com/", Suite: "trixie", Component: "contrib", Arch: "amd64", Hosts: 3},
+		{URI: "http://repo.example.com/", Suite: "trixie-security", Component: "main", Arch: "amd64", Hosts: 14},
+		{URI: "http://repo.example.com/", Suite: "trixie-updates", Component: "main", Arch: "arm64", Hosts: 1},
 		{URI: "https://deb.debian.org/debian/", Suite: "trixie", Component: "main", Arch: "amd64", Hosts: 1},
 		{URI: "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/", Suite: "/", Hosts: 1},
 		{URI: "http://ubuntu-mirror.lan/ubuntu/", Suite: "noble-security", Component: "main", Arch: "amd64", Hosts: 2},
-		{URI: "http://repo.homenet.com/", Suite: "trixie-backports", Component: "main", Arch: "amd64", Hosts: 1},
+		{URI: "http://repo.example.com/", Suite: "trixie-backports", Component: "main", Arch: "amd64", Hosts: 1},
 	}
-	set := Settings{Upstreams: map[string]string{Key("http://repo.homenet.com/", "trixie-backports"): ""}}
+	set := Settings{Upstreams: map[string]string{Key("http://repo.example.com/", "trixie-backports"): ""}}
 	got := map[string]Suite{}
 	for _, s := range planSuites(uses, set, map[string]string{}) {
 		got[Key(s.MirrorURI, s.Suite)] = s
 	}
 	want := map[string]string{
-		"http://repo.homenet.com/|trixie":                 "https://deb.debian.org/debian",
-		"http://repo.homenet.com/|trixie-security":        "https://security.debian.org/debian-security",
-		"http://repo.homenet.com/|trixie-updates":         "https://deb.debian.org/debian",
+		"http://repo.example.com/|trixie":                 "https://deb.debian.org/debian",
+		"http://repo.example.com/|trixie-security":        "https://security.debian.org/debian-security",
+		"http://repo.example.com/|trixie-updates":         "https://deb.debian.org/debian",
 		"http://ubuntu-mirror.lan/ubuntu/|noble-security": "http://security.ubuntu.com/ubuntu",
 	}
 	for k, up := range want {
@@ -305,7 +305,7 @@ func TestSuitesAreMappedToTheirOfficialArchive(t *testing.T) {
 			t.Errorf("%s: %+v, want upstream %s", k, got[k], up)
 		}
 	}
-	if s := got["http://repo.homenet.com/|trixie"]; s.Hosts != 14 || strings.Join(s.Components, ",") != "contrib,main" {
+	if s := got["http://repo.example.com/|trixie"]; s.Hosts != 14 || strings.Join(s.Components, ",") != "contrib,main" {
 		t.Errorf("components/hosts not merged: %+v", s)
 	}
 	if got["https://deb.debian.org/debian/|trixie"].Skip == "" {
@@ -314,7 +314,7 @@ func TestSuitesAreMappedToTheirOfficialArchive(t *testing.T) {
 	if got["https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/|/"].Skip == "" {
 		t.Error("a flat third-party repository was not skipped")
 	}
-	if got["http://repo.homenet.com/|trixie-backports"].Skip != "skipped in settings" {
+	if got["http://repo.example.com/|trixie-backports"].Skip != "skipped in settings" {
 		t.Error("an empty override must skip the suite")
 	}
 }

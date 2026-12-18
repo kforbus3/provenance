@@ -177,7 +177,7 @@ archives regardless, and the live checks ran as root, which sees everything.
 
 - **Last backups come from the backup jobs' task logs**, which `PVEAuditor` can read: the time
   each guest's backup finished (in the node's time zone), merged with the archives when the
-  token can list them. Checked against vhost's real log: every VM's time matched its archive
+  token can list them. Checked against hypervisor's real log: every VM's time matched its archive
   plus that VM's own backup duration.
 - **A failed backup is an alert of its own** (`proxmox.backup_overdue`, "last backup failed",
   with the error), when it is newer than the last success.
@@ -437,7 +437,7 @@ them unused, and reached the low-disk warning on update leftovers alone.
 ### Network exposure lists each device once
 
 **The page listed the same device several times.** The gateway appeared as the
-managed host "router" and again as "10.0.2.1" from a range scan; a switch scanned
+managed host "router" and again as "10.10.0.1" from a range scan; a switch scanned
 both ways appeared twice with the same five ports; and a second table repeated every
 port of every scan as its own row. A range scan records only an IP, and range rows
 were matched to a host only by its configured address — which most hosts do not have.

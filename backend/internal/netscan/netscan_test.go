@@ -37,7 +37,7 @@ func paths(ts []target) string {
 // A host on the overlay is scanned there, and only there: the LAN scan mostly
 // repeated the same results under a second heading.
 func TestHostWithOverlayIsScannedOnTheOverlayOnly(t *testing.T) {
-	h := &models.Host{Hostname: "web", Address: "10.0.2.50", WGAddress: "10.100.0.21", Enrolled: true}
+	h := &models.Host{Hostname: "web", Address: "10.10.0.50", WGAddress: "10.100.0.21", Enrolled: true}
 	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{ok: true})); got != "overlay=10.100.0.21" {
 		t.Fatalf("got %s", got)
 	}
@@ -45,8 +45,8 @@ func TestHostWithOverlayIsScannedOnTheOverlayOnly(t *testing.T) {
 
 // No overlay address: the LAN address is the fallback.
 func TestHostWithoutOverlayFallsBackToLAN(t *testing.T) {
-	h := &models.Host{Hostname: "wap", Address: "10.0.2.220"}
-	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{ok: true})); got != "lan=10.0.2.220" {
+	h := &models.Host{Hostname: "wap", Address: "10.10.0.220"}
+	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{ok: true})); got != "lan=10.10.0.220" {
 		t.Fatalf("got %s", got)
 	}
 }
@@ -64,17 +64,17 @@ func TestBrokenOverlayIsUnreachableNotSwappedForLAN(t *testing.T) {
 
 // An overlay address assigned at enrollment but never joined is not a path yet.
 func TestUnenrolledHostIsScannedOnLAN(t *testing.T) {
-	h := &models.Host{Hostname: "new", Address: "10.0.2.60", WGAddress: "10.100.0.40", Enrolled: false}
-	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{ok: true})); got != "lan=10.0.2.60" {
+	h := &models.Host{Hostname: "new", Address: "10.10.0.60", WGAddress: "10.100.0.40", Enrolled: false}
+	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{ok: true})); got != "lan=10.10.0.60" {
 		t.Fatalf("got %s", got)
 	}
 }
 
 // Most production hosts record no LAN address at all: the hostname is resolved.
 func TestHostnameResolvedWhenNoAddress(t *testing.T) {
-	h := &models.Host{Hostname: "nas.homenet.com"}
-	got := paths(planPaths(context.Background(), h, fakeResolve(map[string]string{"nas.homenet.com": "10.0.2.6"}), overlayState{}))
-	if got != "lan=10.0.2.6" {
+	h := &models.Host{Hostname: "nas.example.com"}
+	got := paths(planPaths(context.Background(), h, fakeResolve(map[string]string{"nas.example.com": "10.10.0.6"}), overlayState{}))
+	if got != "lan=10.10.0.6" {
 		t.Fatalf("got %s", got)
 	}
 }
@@ -327,15 +327,15 @@ func TestListenerScriptRunsUnderSudoWhenAllowed(t *testing.T) {
 // address instead, rather than recording an unreachable overlay for every host every
 // night.
 func TestLANUsedWhenDeploymentCannotReachTheOverlay(t *testing.T) {
-	h := &models.Host{Hostname: "web", Address: "10.0.2.50", WGAddress: "10.100.0.21", Enrolled: true}
-	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{skip: true, why: "k8s"})); got != "lan=10.0.2.50" {
+	h := &models.Host{Hostname: "web", Address: "10.10.0.50", WGAddress: "10.100.0.21", Enrolled: true}
+	if got := paths(planPaths(context.Background(), h, fakeResolve(nil), overlayState{skip: true, why: "k8s"})); got != "lan=10.10.0.50" {
 		t.Fatalf("got %s", got)
 	}
 }
 
 func TestValidateRange(t *testing.T) {
 	for in, want := range map[string]string{
-		"10.0.2.0/24": "10.0.2.0/24", "10.0.2.77/24": "10.0.2.0/24", "10.0.2.40": "10.0.2.40/32",
+		"10.10.0.0/24": "10.10.0.0/24", "10.10.0.77/24": "10.10.0.0/24", "10.10.0.40": "10.10.0.40/32",
 		"10.0.0.0/22": "10.0.0.0/22",
 	} {
 		got, err := ValidateRange(in)

@@ -28,7 +28,7 @@ import (
 
 var sealer = []byte("test-ca-passphrase-0123456789")
 
-// fakePVE serves the API paths the syncer reads, shaped like vhost's real
+// fakePVE serves the API paths the syncer reads, shaped like hypervisor's real
 // responses (PVE 9.3, 2026-12-09) -- including the agent's {"result": …} inside
 // the API's {"data": …}.
 type fakePVE struct {
@@ -46,9 +46,9 @@ type fakePVE struct {
 }
 
 const (
-	upidNewest  = "UPID:vhost:0023E023:00F20B15:6B14F9E9:vzdump::root@pam:"
-	upidOlder   = "UPID:vhost:0024FA61:00F1D2B0:6B0BBF64:vzdump::root@pam:"
-	upidRunning = "UPID:vhost:00250000:00F30000:6B1E0000:vzdump::root@pam:"
+	upidNewest  = "UPID:hypervisor:0023E023:00F20B15:6B14F9E9:vzdump::root@pam:"
+	upidOlder   = "UPID:hypervisor:0024FA61:00F1D2B0:6B0BBF64:vzdump::root@pam:"
+	upidRunning = "UPID:hypervisor:00250000:00F30000:6B1E0000:vzdump::root@pam:"
 )
 
 func (f *fakePVE) handler() http.Handler {
@@ -83,49 +83,49 @@ func (f *fakePVE) route(p string) (any, bool) {
 	case "/version":
 		return map[string]any{"version": "9.3.1"}, true
 	case "/nodes":
-		return []any{map[string]any{"node": "vhost", "status": "online"}}, true
+		return []any{map[string]any{"node": "hypervisor", "status": "online"}}, true
 	case "/cluster/resources?type=vm":
 		return []any{
-			map[string]any{"vmid": 109, "node": "vhost", "name": "HomeAssistant", "type": "qemu", "status": "running", "maxdisk": 0, "template": 0},
-			map[string]any{"vmid": 124, "node": "vhost", "name": "devbox", "type": "qemu", "status": "running", "maxdisk": 171798691840},
-			map[string]any{"vmid": 107, "node": "vhost", "name": "Docker", "type": "qemu", "status": "running"},
-			map[string]any{"vmid": 102, "node": "vhost", "name": "DebianDesktop", "type": "qemu", "status": "stopped"},
-			map[string]any{"vmid": 130, "node": "vhost", "name": "pihole", "type": "lxc", "status": "running", "maxdisk": 8 << 30, "disk": 7900 << 20},
+			map[string]any{"vmid": 109, "node": "hypervisor", "name": "HomeAssistant", "type": "qemu", "status": "running", "maxdisk": 0, "template": 0},
+			map[string]any{"vmid": 124, "node": "hypervisor", "name": "devbox", "type": "qemu", "status": "running", "maxdisk": 171798691840},
+			map[string]any{"vmid": 107, "node": "hypervisor", "name": "Docker", "type": "qemu", "status": "running"},
+			map[string]any{"vmid": 102, "node": "hypervisor", "name": "DebianDesktop", "type": "qemu", "status": "stopped"},
+			map[string]any{"vmid": 130, "node": "hypervisor", "name": "pihole", "type": "lxc", "status": "running", "maxdisk": 8 << 30, "disk": 7900 << 20},
 		}, true
-	case "/nodes/vhost/qemu/109/config":
+	case "/nodes/hypervisor/qemu/109/config":
 		return map[string]any{"agent": "1", "efidisk0": "nas_vm_storage:109/vm-109-disk-1.raw,efitype=4m,size=528K",
 			"ide2": "none,media=cdrom", "scsi0": "nas_vm_storage:109/vm-109-disk-2.raw,size=32G", "name": "HomeAssistant"}, true
-	case "/nodes/vhost/qemu/124/config":
+	case "/nodes/hypervisor/qemu/124/config":
 		return map[string]any{"agent": "enabled=1,fstrim_cloned_disks=1", "ide2": "nas_vm_storage:124/vm-124-cloudinit.qcow2,media=cdrom",
 			"scsi0": "nas_vm_storage:124/vm-124-disk-0.raw,size=160G"}, true
-	case "/nodes/vhost/qemu/107/config":
+	case "/nodes/hypervisor/qemu/107/config":
 		return map[string]any{"agent": "0", "scsi0": "nas_vm_storage:107/vm-107-disk-0.raw,size=500G"}, true
-	case "/nodes/vhost/qemu/102/config":
+	case "/nodes/hypervisor/qemu/102/config":
 		return map[string]any{"agent": "1", "scsi0": "nas_vm_storage:102/vm-102-disk-1.raw,size=80G",
 			"unused0": "nas_vm_storage:102/vm-102-disk-0.raw"}, true
-	case "/nodes/vhost/lxc/130/config":
+	case "/nodes/hypervisor/lxc/130/config":
 		return map[string]any{"rootfs": "local-zfs:subvol-130-disk-0,size=8G"}, true
-	case "/nodes/vhost/qemu/109/agent/get-fsinfo":
+	case "/nodes/hypervisor/qemu/109/agent/get-fsinfo":
 		return map[string]any{"result": []any{
 			map[string]any{"mountpoint": "/tmp", "name": "zram2", "type": "ext4", "total-bytes": 14540800, "used-bytes": 81920},
 			map[string]any{"mountpoint": "/mnt/data", "name": "sda8", "type": "ext4", "total-bytes": 31675576320, "used-bytes": 30400000000},
 			map[string]any{"mountpoint": "/mnt/boot", "name": "sda1", "type": "vfat", "total-bytes": 33470464, "used-bytes": 759808},
 			map[string]any{"mountpoint": "/", "name": "sda3", "type": "erofs", "total-bytes": 231186432, "used-bytes": 231186432},
 		}}, true
-	case "/nodes/vhost/qemu/109/agent/network-get-interfaces":
+	case "/nodes/hypervisor/qemu/109/agent/network-get-interfaces":
 		return map[string]any{"result": []any{
 			map[string]any{"name": "lo", "ip-addresses": []any{map[string]any{"ip-address": "127.0.0.1"}}},
-			map[string]any{"name": "enp0s18", "ip-addresses": []any{map[string]any{"ip-address": "10.0.2.50"},
+			map[string]any{"name": "enp0s18", "ip-addresses": []any{map[string]any{"ip-address": "10.10.0.50"},
 				map[string]any{"ip-address": "fe80::1"}}},
 		}}, true
-	case "/nodes/vhost/qemu/124/agent/get-fsinfo":
+	case "/nodes/hypervisor/qemu/124/agent/get-fsinfo":
 		return map[string]any{"result": []any{
 			map[string]any{"mountpoint": "/boot/efi", "type": "vfat", "total-bytes": 129718272, "used-bytes": 9322496},
 			map[string]any{"mountpoint": "/", "type": "ext4", "total-bytes": 161967939584, "used-bytes": 108074844160},
 		}}, true
-	case "/nodes/vhost/qemu/124/agent/network-get-interfaces":
+	case "/nodes/hypervisor/qemu/124/agent/network-get-interfaces":
 		return map[string]any{"result": []any{
-			map[string]any{"name": "eth0", "ip-addresses": []any{map[string]any{"ip-address": "10.0.2.241"}}},
+			map[string]any{"name": "eth0", "ip-addresses": []any{map[string]any{"ip-address": "10.10.0.241"}}},
 			map[string]any{"name": "wgfleet", "ip-addresses": []any{map[string]any{"ip-address": "10.100.0.2"}}},
 		}}, true
 	case "/access/permissions":
@@ -134,9 +134,9 @@ func (f *fakePVE) route(p string) (any, bool) {
 			privs["Datastore.AllocateSpace"], privs["VM.Backup"], privs["VM.Config.Disk"] = 1, 1, 1
 		}
 		return map[string]any{"/": privs}, true
-	case "/nodes/vhost/time":
+	case "/nodes/hypervisor/time":
 		return map[string]any{"timezone": "America/New_York", "time": f.now.Unix(), "localtime": f.now.Unix() - 5*3600}, true
-	case "/nodes/vhost/tasks?typefilter=vzdump&source=all&limit=60":
+	case "/nodes/hypervisor/tasks?typefilter=vzdump&source=all&limit=60":
 		if f.noTasks {
 			return nil, false
 		}
@@ -145,7 +145,7 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"upid": upidNewest, "type": "vzdump", "status": "job errors", "starttime": day(3) - 3600, "endtime": day(3)},
 			map[string]any{"upid": upidOlder, "type": "vzdump", "status": "OK", "starttime": day(10) - 3600, "endtime": day(10)},
 		}, true
-	case "/nodes/vhost/tasks/" + upidNewest + "/log?limit=100000":
+	case "/nodes/hypervisor/tasks/" + upidNewest + "/log?limit=100000":
 		return logLines(
 			"INFO: starting new backup job: vzdump --all 1 --exclude 107 --mode snapshot --storage nas_backup_10g",
 			"INFO: Starting Backup of VM 109 (qemu)",
@@ -158,7 +158,7 @@ func (f *fakePVE) route(p string) (any, bool) {
 			"INFO: Failed at 2026-12-06 01:07:12",
 			"INFO: Backup job finished with errors",
 		), true
-	case "/nodes/vhost/tasks/" + upidOlder + "/log?limit=100000":
+	case "/nodes/hypervisor/tasks/" + upidOlder + "/log?limit=100000":
 		return logLines(
 			"INFO: Starting Backup of VM 109 (qemu)",
 			"INFO: Finished Backup of VM 109 (00:05:30)",
@@ -174,7 +174,7 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"storage": "nas_vm_storage", "content": "images", "shared": 1, "type": "nfs"},
 			map[string]any{"storage": "nas_iso_10g", "content": "iso", "shared": 1, "type": "nfs"},
 		}, true
-	case "/nodes/vhost/storage/nas_backup_10g/content?content=backup":
+	case "/nodes/hypervisor/storage/nas_backup_10g/content?content=backup":
 		if f.readOnly {
 			return []any{}, true
 		}
@@ -184,7 +184,7 @@ func (f *fakePVE) route(p string) (any, bool) {
 			map[string]any{"volid": "nas_backup_10g:backup/vzdump-qemu-109-2026_12_06-01_00_09.vma.zst", "vmid": 109, "size": 7 << 30, "ctime": day(3)},
 			map[string]any{"volid": "nas_backup_10g:backup/vzdump-qemu-124-2026_11_22-01_00_09.vma.zst", "vmid": "124", "size": 20 << 30, "ctime": day(17)},
 		}, true
-	case "/nodes/vhost/storage/nas_vm_storage/content?content=images":
+	case "/nodes/hypervisor/storage/nas_vm_storage/content?content=images":
 		if f.readOnly {
 			return []any{}, true
 		}
@@ -234,8 +234,8 @@ func setup(t *testing.T) (*Syncer, *memStore, *fakePVE, *httptest.Server) {
 	srv := httptest.NewTLSServer(f.handler())
 	t.Cleanup(srv.Close)
 	st := &memStore{settings: map[string][]byte{}, hosts: []models.Host{
-		{ID: uuid.New(), Hostname: "devbox", Address: "10.0.2.241"},
-		{ID: uuid.New(), Hostname: "docker.homenet.com", Address: "10.0.2.132"},
+		{ID: uuid.New(), Hostname: "devbox", Address: "10.10.0.241"},
+		{ID: uuid.New(), Hostname: "docker.example.com", Address: "10.10.0.132"},
 	}}
 	s := New(st, sealer, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.now = func() time.Time { return f.now }
@@ -275,7 +275,7 @@ func TestASyncReadsGuestsFilesystemsBackupsAndOrphans(t *testing.T) {
 	if tf := ha.TightestFS(); tf == nil || tf.Mount != "/mnt/data" || tf.FreePct() > 5 {
 		t.Fatalf("tightest = %+v", tf)
 	}
-	if ha.HostID != nil || strings.Join(ha.IPs, ",") != "10.0.2.50" {
+	if ha.HostID != nil || strings.Join(ha.IPs, ",") != "10.10.0.50" {
 		t.Fatalf("HA must not match a host, and loopback/link-local must be dropped: %+v", ha)
 	}
 	if ha.Backups != 2 || ha.LastBackupAt == nil || !ha.LastBackupAt.Equal(f.now.Add(-3*24*time.Hour).Truncate(time.Second)) ||
@@ -287,7 +287,7 @@ func TestASyncReadsGuestsFilesystemsBackupsAndOrphans(t *testing.T) {
 		len(dev.Filesystems) != 1 || dev.Backups != 1 {
 		t.Fatalf("devbox = %+v", dev)
 	}
-	if dk := guest(snap, 107); dk.Hostname != "docker.homenet.com" || dk.MatchBy != "name" || dk.Agent ||
+	if dk := guest(snap, 107); dk.Hostname != "docker.example.com" || dk.MatchBy != "name" || dk.Agent ||
 		!strings.Contains(dk.AgentError, "not enabled") || dk.BackupJob != "" {
 		t.Fatalf("Docker = %+v (matched by name; excluded from the job)", dk)
 	}
@@ -339,7 +339,7 @@ func TestTheNodeCertificateIsVerifiedAgainstTheClusterCA(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("a certificate from another CA: err = %v", err)
 	}
-	if _, err := newClient("https://vhost:8006", "a@pve!b", "x", "not pem", time.Second); err == nil {
+	if _, err := newClient("https://hypervisor:8006", "a@pve!b", "x", "not pem", time.Second); err == nil {
 		t.Fatal("a CA that is not PEM was accepted")
 	}
 }
@@ -392,7 +392,7 @@ func TestTheTokenSecretIsSealedAndWriteOnly(t *testing.T) {
 	if s.LoadSettings(context.Background()).SecretEnc != set.SecretEnc {
 		t.Fatal("an edit without a secret replaced the stored one")
 	}
-	if _, err := s.SaveSettings(context.Background(), Settings{Enabled: true, APIURL: "http://vhost:8006",
+	if _, err := s.SaveSettings(context.Background(), Settings{Enabled: true, APIURL: "http://hypervisor:8006",
 		TokenID: "provenance@pve!audit"}); err == nil {
 		t.Fatal("a plain-HTTP API URL was accepted")
 	}
@@ -419,13 +419,13 @@ func TestBackupIntervalReadsTheSchedule(t *testing.T) {
 			t.Errorf("%q: %s, want %s", sched, got, want)
 		}
 	}
-	if jobFor(5, "vhost", []apiBackupJob{{All: float64(1), Exclude: "5", Schedule: "x"}}) != "" {
+	if jobFor(5, "hypervisor", []apiBackupJob{{All: float64(1), Exclude: "5", Schedule: "x"}}) != "" {
 		t.Error("an excluded guest was covered")
 	}
-	if jobFor(5, "vhost", []apiBackupJob{{VMID: "4,5", Schedule: "x", Enabled: "0"}}) != "" {
+	if jobFor(5, "hypervisor", []apiBackupJob{{VMID: "4,5", Schedule: "x", Enabled: "0"}}) != "" {
 		t.Error("a disabled job covered a guest")
 	}
-	if jobFor(5, "vhost", []apiBackupJob{{VMID: "4,5", Schedule: "daily"}}) != "daily" {
+	if jobFor(5, "hypervisor", []apiBackupJob{{VMID: "4,5", Schedule: "daily"}}) != "daily" {
 		t.Error("a listed guest was not covered")
 	}
 	_ = fmt.Sprint()

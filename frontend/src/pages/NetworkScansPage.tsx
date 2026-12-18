@@ -560,7 +560,7 @@ function RangeDialog({ range, onClose }: { range: NetScanRange | null; onClose: 
         <Stack spacing={2} sx={{ mt: 1 }}>
           {err && <Alert severity="error">{err}</Alert>}
           <TextField size="small" label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <TextField size="small" label="Network (CIDR)" placeholder="10.0.2.0/24" value={form.cidr}
+          <TextField size="small" label="Network (CIDR)" placeholder="10.10.0.0/24" value={form.cidr}
             helperText="At most 1,024 addresses (a /22). Loopback, link-local and multicast are refused."
             onChange={(e) => setForm({ ...form, cidr: e.target.value })} />
           <TextField size="small" label="Note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
