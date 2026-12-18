@@ -5,6 +5,30 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### Post-quantum policy refused every host enrolled before v0.17.0
+
+**Applying a post-quantum policy stopped on the overlay half for any host enrolled before
+v0.17.0, saying "no recorded WireGuard public key for <host>; re-enroll it."** Migration 0039
+(v0.17.0) added `hosts.wg_public_key` empty and never backfilled it, so those hosts had no key
+on record, although each one holds it. On the production install that was nine of the
+thirteen overlay hosts. sshd was still set and verified on all of them; only the WireGuard
+pre-shared key was left off.
+
+- **The probe now reports the host's own WireGuard public key**: from the interface, or, if
+  it is down, from the private key in its config passed through `wg pubkey`. The private key
+  never leaves the host.
+- **With no key on record, that key is used, and it is kept only once the jump host agrees.**
+  The jump host's backup step already refuses any key its peer file does not carry, so a key
+  is recorded only when two independent sources match: the host's private key and the hub's
+  peer. A mismatch stops before anything changes, and the message says which side disagrees.
+  A recorded key still takes priority.
+- Recording the key also fills the gap a standby jump host would have hit, because it rebuilds
+  its peer list from these keys on failover.
+
+---
+
 ## v2.2.23 — 2026-12-16
 
 ### Rebuilding the jump host for v2.2.22 cut every host off
