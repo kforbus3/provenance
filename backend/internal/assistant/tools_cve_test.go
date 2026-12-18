@@ -29,7 +29,7 @@ func TestFastPathRoutesCVEQuestionsWithTheID(t *testing.T) {
 		{"is debian vulnerable to CVE-2023-4863?", "CVE-2023-4863", "debian"},
 		{"Is web01 still affected by CVE-2024-6387", "CVE-2024-6387", "web01"},
 		{"does nas have CVE-2024-6387?", "CVE-2024-6387", "nas"},
-		{"is CVE-2024-6387 present on sshman?", "CVE-2024-6387", "sshman"},
+		{"is CVE-2024-6387 present on control01?", "CVE-2024-6387", "control01"},
 		{"which hosts have CVE-2024-6387 or CVE-2024-3094?", "CVE-2024-6387,CVE-2024-3094", ""},
 		{"any hosts affected by GHSA-49gw-vxvf-fc2g?", "GHSA-49GW-VXVF-FC2G", ""},
 	}
