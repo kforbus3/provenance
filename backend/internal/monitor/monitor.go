@@ -46,6 +46,10 @@ type Monitor struct {
 	// unresolvable remembers hostnames that definitely do not resolve; see
 	// probeCandidates. Zero value is ready to use.
 	unresolvable unresolvableNames
+
+	// overlayHeadStart overrides defaultOverlayHeadStart: zero means the
+	// default, negative turns the head start off (every address dialled at once).
+	overlayHeadStart time.Duration
 }
 
 // Sweep cadence and worker-pool tuning.
@@ -77,7 +81,26 @@ const (
 	// rotating subset of probes is refused and hosts flap offline. The value is
 	// clamped here so a fat-fingered config can't melt the jump host.
 	maxMonitorConcurrency = 16
+
+	// defaultOverlayHeadStart is how long a probe lets the overlay address answer on
+	// its own before it also dials the host's LAN address and hostname; see
+	// raceCandidates. On the production fleet (2026-12-24) an overlay login took
+	// 90-244 ms, so a working overlay settles well inside it, and a host whose
+	// overlay is broken pays at most this much extra before the LAN address is
+	// tried.
+	defaultOverlayHeadStart = time.Second
 )
+
+// headStart is the overlay head start this monitor uses.
+func (m *Monitor) headStart() time.Duration {
+	switch {
+	case m.overlayHeadStart < 0:
+		return 0
+	case m.overlayHeadStart > 0:
+		return m.overlayHeadStart
+	}
+	return defaultOverlayHeadStart
+}
 
 // New constructs a Monitor.
 func New(st *store.Store, cfg *config.Config, log *slog.Logger, gw *sshgw.Gateway, issuer *identity.Issuer, hub *ws.Hub, reg *jobs.Registry, nfy *notify.Service) *Monitor {
@@ -689,6 +712,16 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 	// the cheap case, and turns the expensive case from the SUM of the timeouts
 	// into the MAX of them.
 	//
+	// The overlay address gets a head start (defaultOverlayHeadStart) before the
+	// others are dialled. When every address was dialled at once, a host whose
+	// overlay works was logged into twice per sweep -- over the overlay and over
+	// the LAN -- and the LAN login was dropped straight after authenticating. Half
+	// of the monitor's logins in every host's auth log were that discarded second
+	// one, and about 0.3% of them landed while sshd was still sending its
+	// post-login notices, which it logs as "fatal: ssh_packet_send_debug: send
+	// DEBUG: Broken pipe" (13-18 a day on each host). A working overlay now
+	// answers inside the head start and is the only login.
+	//
 	// The race runs inside ONE jump-host connection. It used to open a jump
 	// connection per address, so each probe cost two or three pre-auth handshakes
 	// at the jump host, and six probes at a time put up to twelve in flight
@@ -720,40 +753,33 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 	}
 	if jerr == nil {
 		type result = probeResult
-		// Cancelled as soon as one succeeds, so the losing dials stop rather than
-		// running on in the background holding jump-host slots.
+		// Cancelled when the probe returns, so a dial still running then stops
+		// rather than holding a jump-host channel.
 		dctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		results := make(chan result, len(candidates))
-		for _, addr := range candidates {
-			go func(addr string) {
-				start := time.Now()
-				var c *sshgw.Conn
-				var err error
-				switch {
-				case probesWithoutLogin(h):
-					// Liveness without a login; see bannerProbe. No connection to
-					// hand back, because there is nothing this probe would run.
-					lat, berr := bannerProbe(dctx, jump, h, addr)
-					results <- result{nil, addr, lat, berr}
-					return
-				case inj != nil:
-					c, err = m.gw.DialOverJump(dctx, jump, addr, h.SSHPort, loginUser, inj.Auth)
-				default:
-					c, err = m.gw.DialOverJump(dctx, jump, addr, h.SSHPort, loginUser, ssh.PublicKeys(signer))
-				}
-				results <- result{c, addr, int(time.Since(start).Milliseconds()), err}
-			}(addr)
+		dial := func(dctx context.Context, addr string) result {
+			start := time.Now()
+			var c *sshgw.Conn
+			var err error
+			switch {
+			case probesWithoutLogin(h):
+				// Liveness without a login; see bannerProbe. No connection to
+				// hand back, because there is nothing this probe would run.
+				lat, berr := bannerProbe(dctx, jump, h, addr)
+				return result{nil, addr, lat, berr}
+			case inj != nil:
+				c, err = m.gw.DialOverJump(dctx, jump, addr, h.SSHPort, loginUser, inj.Auth)
+			default:
+				c, err = m.gw.DialOverJump(dctx, jump, addr, h.SSHPort, loginUser, ssh.PublicKeys(signer))
+			}
+			return result{c, addr, int(time.Since(start).Milliseconds()), err}
 		}
 		// The overlay address is preferred when more than one answers, because
 		// reaching a host over the overlay is also what proves the overlay works
 		// -- so a race won by the LAN address must not report wgOk=false for a
-		// host whose tunnel is fine. Wait for every dial to settle before
+		// host whose tunnel is fine. Every dial that was started settles before
 		// deciding; they are concurrent, so that costs the slowest, not the sum.
-		all := make([]result, 0, len(candidates))
-		for range candidates {
-			all = append(all, <-results)
-		}
+		all := raceCandidates(dctx, candidates, h.WGAddress, m.headStart(), dial)
 		chosen, firstErr := settleProbe(all, h.WGAddress)
 		dialErr = firstErr
 		if chosen != nil {
@@ -1238,6 +1264,52 @@ type probeResult struct {
 	addr string
 	lat  int
 	err  error
+}
+
+// raceCandidates dials the candidate addresses concurrently and returns the result
+// of every dial it started, in the order they settled.
+//
+// When the first candidate is the overlay address and there is something else to
+// try, the overlay is dialled alone for headStart first. If it succeeds in that
+// time nothing else is dialled at all: one login, not one per address. If it fails
+// in that time, or headStart passes, the remaining addresses are dialled at once
+// and the race carries on as before, so a broken overlay costs at most headStart.
+// A cancelled ctx during the head start dials nothing further. A host with no
+// overlay address, or headStart <= 0, races every address from the start.
+func raceCandidates(ctx context.Context, candidates []string, wgAddr string, headStart time.Duration,
+	dial func(ctx context.Context, addr string) probeResult) []probeResult {
+	results := make(chan probeResult, len(candidates))
+	launch := func(addrs []string) {
+		for _, addr := range addrs {
+			go func(addr string) { results <- dial(ctx, addr) }(addr)
+		}
+	}
+	all := make([]probeResult, 0, len(candidates))
+	rest := candidates
+	started := 0
+	if headStart > 0 && wgAddr != "" && len(candidates) > 1 && candidates[0] == wgAddr {
+		launch(candidates[:1])
+		started, rest = 1, candidates[1:]
+		timer := time.NewTimer(headStart)
+		select {
+		case r := <-results:
+			all = append(all, r)
+			if r.err == nil {
+				timer.Stop()
+				return all
+			}
+		case <-timer.C:
+		case <-ctx.Done():
+			rest = nil
+		}
+		timer.Stop()
+	}
+	launch(rest)
+	started += len(rest)
+	for len(all) < started {
+		all = append(all, <-results)
+	}
+	return all
 }
 
 // settleProbe picks which candidate address to believe, and returns the first

@@ -5,6 +5,28 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+### The monitor logged into every overlay host twice per sweep
+
+**Every 30-second sweep logged into each host with a working overlay twice — once over the
+overlay and once over the LAN — and dropped the LAN login straight after it authenticated.**
+The probe dialled all of a host's addresses at once so that one dead address could not slow a
+sweep down, and kept the overlay because reaching a host over the overlay is what proves the
+overlay works. The LAN login was always thrown away: half of the monitor's logins in every
+host's auth log (about 3,000 of 6,000 a day per host), and about 0.3% of them landed while sshd
+was still sending its post-login notices, which sshd logs as
+`fatal: ssh_packet_send_debug: send DEBUG: Broken pipe` (13 to 18 a day on each host).
+
+- **The overlay address now gets a one-second head start.** If it answers in that time, nothing
+  else is dialled and it is the only login. Overlay logins on the production fleet take
+  90–244 ms.
+- **A failing overlay costs nothing extra; a silent one costs at most the head start.** A refused
+  overlay starts the LAN address and hostname at once; one that has not answered
+  after a second gets them dialled alongside it, and the race carries on as before — the overlay
+  still wins if it answers, and `wgOk` still says which path worked.
+- **Hosts without an overlay address are raced exactly as before.**
+
 ## v2.2.24 — 2026-12-17
 
 ### Post-quantum policy refused every host enrolled before v0.17.0
