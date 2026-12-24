@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.2.25 — 2026-12-23
 
 ### The monitor logged into every overlay host twice per sweep
 
