@@ -424,8 +424,8 @@ interpreted in the time zone set under **Settings → Time zone** (§9).
 
 The menu shows what every install needs, and nothing it does not use. **Always
 shown** (each still behind its permission): Dashboard, Hosts, Containers,
-Terminals, Automation, Vulnerabilities, Users, Audit, Health, Settings, My Account
-and Help. Ask appears once the AI assistant is configured, Tenants in
+Terminals, Automation, Vulnerabilities, Detections, Users, Audit, Health, Settings,
+My Account and Help. Ask appears once the AI assistant is configured, Tenants in
 multi-tenant mode and Sites on a federation hub, as before.
 
 Every other entry is an **optional section**, turned on in **Settings → General →

@@ -78,6 +78,8 @@ const (
 	// Every pending-update count is read from that mirror, so a stale one makes
 	// the fleet look patched.
 	EventAptMirrorStale = "apt.mirror_stale"
+	// A security tool on a host (file scanner, honeypot) reported something new.
+	EventSecurityDetection = "security.detection"
 	// Backups are not reaching the machine they are copied to, so the only copies
 	// share a disk with the database they protect.
 	EventBackupCopyFailed = "backup.offsite_failed"
@@ -120,6 +122,7 @@ var AllEventTypes = []struct{ Key, Label string }{
 	{EventContainerUnhealthy, "Container crash-looping or failing its healthcheck (and when it recovers)"},
 	{EventHostRebootPending, "Host has waited over a week for a reboot to apply installed updates"},
 	{EventAptMirrorStale, "Package mirror behind the official archive, or failing to compare"},
+	{EventSecurityDetection, "Security detection on a host: a suspicious file, or a honeypot touched"},
 	{EventBackupCopyFailed, "Backups not reaching their off-box copy target"},
 	{EventProxmoxBackupOverdue, "Proxmox VM backup overdue for its backup job"},
 	{EventProxmoxUnreachable, "Provenance cannot read Proxmox (sync failing)"},

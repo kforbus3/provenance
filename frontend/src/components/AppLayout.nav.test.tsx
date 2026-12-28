@@ -165,7 +165,7 @@ const OPTIONAL = [
   ["command-control", "Command Control"], ["reports", "Reports"], ["behavior", "Behavior"],
   ["access-reviews", "Access Reviews"], ["disaster-recovery", "Disaster Recovery"], ["approvals", "Approvals"],
 ] as const;
-const CORE = ["Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities",
+const CORE = ["Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities", "Detections",
   "Users", "Audit", "Health", "Settings", "My Account", "Help"];
 const allOff = Object.fromEntries(OPTIONAL.map(([k]) => [k, false]));
 // An exact string: "Logs" must not match "Audit logs", and nothing needs escaping.

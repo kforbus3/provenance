@@ -34,7 +34,7 @@ type Section struct {
 // Core lists the entries every install shows, permissions permitting. They are
 // here for the Settings card and the docs; the frontend draws them regardless.
 var Core = []string{
-	"Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities",
+	"Dashboard", "Hosts", "Containers", "Terminals", "Automation", "Vulnerabilities", "Detections",
 	"Users", "Audit", "Health", "Settings", "My Account", "Help",
 }
 

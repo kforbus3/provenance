@@ -18,6 +18,7 @@ import (
 
 	"github.com/kforbus3/provenance/backend/internal/config"
 	"github.com/kforbus3/provenance/backend/internal/credinject"
+	"github.com/kforbus3/provenance/backend/internal/detections"
 	"github.com/kforbus3/provenance/backend/internal/identity"
 	"github.com/kforbus3/provenance/backend/internal/jobs"
 	"github.com/kforbus3/provenance/backend/internal/metrics"
@@ -896,6 +897,18 @@ func (m *Monitor) probe(ctx context.Context, signer ssh.Signer, inj *credinject.
 				m.log.Debug("monitor: recording apt sources", "host", h.Hostname, "err", err)
 			}
 		}
+	}
+
+	// What security tools on the host reported, on every sweep: a honeypot that was
+	// just touched is worth knowing about now. An unchanged report costs one query.
+	if out, err := runCmd(conn, detections.CollectScript); err == nil {
+		// Announced even in a maintenance window: patching a host explains it going
+		// offline, not malware on it.
+		var nfy detections.Notifier
+		if m.nfy != nil {
+			nfy = m.nfy
+		}
+		detections.Ingest(ctx, m.store, nfy, m.hub, m.log, h.ID, h.Hostname, out)
 	}
 
 	// Resource metrics (disk/memory/load/network) change continuously, so collect

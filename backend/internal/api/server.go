@@ -51,6 +51,7 @@ import (
 	"github.com/kforbus3/provenance/backend/internal/containerupdate"
 	"github.com/kforbus3/provenance/backend/internal/cryptoprofile"
 	"github.com/kforbus3/provenance/backend/internal/dbbroker"
+	"github.com/kforbus3/provenance/backend/internal/detections"
 	"github.com/kforbus3/provenance/backend/internal/digest"
 	"github.com/kforbus3/provenance/backend/internal/dr"
 	"github.com/kforbus3/provenance/backend/internal/enrollment"
@@ -1475,6 +1476,7 @@ func (s *Server) registerRoutes(r chi.Router) {
 	scan.Mount(r, deps, s.scanSvc)
 	vulnscan.Mount(r, deps, s.vulnScan, s.msrcSvc)
 	netscan.Mount(r, deps, s.netScan)
+	detections.Mount(r, deps)
 	stacks.Mount(r, deps, s.stacks)
 	registry.Mount(r, deps, s.imageCheck, s.Store)
 

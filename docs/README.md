@@ -96,6 +96,7 @@ brokering:
 | [access-policies.md](./access-policies.md) | security / admins | Attribute-based access control (ABAC) layered on RBAC to deny connections by context |
 | [automation.md](./automation.md) | integrators / operators | Driving Provenance as code with the Go SDK and the `fleet` CLI |
 | [behavior-analytics.md](./behavior-analytics.md) | security | UEBA: explainable, ML-free detection of access patterns deviating from a user's baseline |
+| [detections.md](./detections.md) | operators / security | Suspicious files and honeypot hits reported by tools on the hosts, and how to work through them |
 | [containers.md](./containers.md) | operators | What each host runs, image vulnerability scans, compose files under Provenance, and staged rollouts of image updates |
 | [aldgate.md](./aldgate.md) | operators / security | Fleet-wide log and SNMP collection: standing up a collector, making hosts and network devices send, searching from the Logs page, and the role-scoped SIEM console |
 | [database-broker.md](./database-broker.md) | operators / security | Brokered privileged access to databases with vaulted credentials, run through the jump host |

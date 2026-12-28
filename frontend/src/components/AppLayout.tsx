@@ -20,6 +20,7 @@ import GroupWorkIcon from "@mui/icons-material/GroupWork";
 import ApiIcon from "@mui/icons-material/Api";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import BugReportIcon from "@mui/icons-material/BugReport";
+import GppMaybeIcon from "@mui/icons-material/GppMaybe";
 import RadarIcon from "@mui/icons-material/Radar";
 import AlbumIcon from "@mui/icons-material/Album";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
@@ -164,6 +165,7 @@ export const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: "Security",
     items: [
       { to: "/vulnerabilities", label: "Vulnerabilities", icon: <BugReportIcon />, perm: "Host.Scan" },
+      { to: "/detections", label: "Detections", icon: <GppMaybeIcon />, perm: "Host.Scan" },
       { to: "/network-exposure", label: "Network exposure", icon: <RadarIcon />, perm: "Host.Scan", feature: "network-exposure" },
       { to: "/vault", label: "Credentials", icon: <KeyIcon />, perm: "Credential.View", feature: "credentials" },
       { to: "/certificates", label: "Certificates", icon: <VpnKeyIcon />, perm: "Certificate.Manage", feature: "certificates" },
@@ -230,6 +232,8 @@ export function AppLayout() {
       void qc.invalidateQueries({ queryKey: ["hosts"] });
       void qc.invalidateQueries({ queryKey: ["host"] }); // single-host detail (Terminal view chip)
       void qc.invalidateQueries({ queryKey: ["dash-insights"] });
+    } else if (e.type === "detections.changed") {
+      void qc.invalidateQueries({ queryKey: ["detections"] });
     } else if (e.type?.startsWith("session")) {
       void qc.invalidateQueries({ queryKey: ["sessions"] });
     }

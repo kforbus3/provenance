@@ -41,6 +41,7 @@ var curated = []struct{ File, Title string }{
 	{"kubernetes.md", "Kubernetes Access"},
 	{"external-secrets.md", "External Secrets Manager"},
 	{"kms.md", "Encryption at Rest (KMS)"},
+	{"detections.md", "Detections"},
 	{"behavior-analytics.md", "Behavior Analytics (UEBA)"},
 	{"federation.md", "Multi-Site Federation"},
 	{"api.md", "API Reference"},
