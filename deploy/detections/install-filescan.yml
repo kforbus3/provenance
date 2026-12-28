@@ -143,7 +143,7 @@
           HOT = ("/tmp/", "/var/tmp/", "/dev/shm/", "/etc/cron", "/var/spool/cron/", "/etc/init.d/", "/etc/profile.d/")
           LOCAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "vfat", "tmpfs"}
           SKIP = ["/proc", "/sys", "/run", "/mnt", "/media", BASE]
-          SELFTEST = "PROVENANCE-FILESCAN-SELFTEST-4c1f"
+          SELFTEST = "PROVENANCE-FILESCAN-" + "SELFTEST-4c1f"  # in two parts, or this file would match its own rule
           SELFTEST_RULE = 'rule PROV_SelfTest { strings: $a = "%s" condition: $a }\n' % SELFTEST
 
 
