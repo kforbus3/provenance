@@ -5,7 +5,7 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
-## Unreleased
+## v2.3.1 — 2026-12-28
 
 - **Network ranges have a "Never scan" list.** Addresses or networks in it are not contacted at all, not even while
   looking for live devices, so a scheduled range scan no longer sets off a honeypot. Rebuild the `net-scanner` image
