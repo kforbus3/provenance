@@ -507,7 +507,14 @@ function RangesCard({ canConfig, onOpen }: { canConfig: boolean; onOpen: (id: st
                   {r.name}
                   {r.note && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>{r.note}</Typography>}
                 </TableCell>
-                <TableCell><code>{r.cidr}</code></TableCell>
+                <TableCell>
+                  <code>{r.cidr}</code>
+                  {r.exclude.length > 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                      except {r.exclude.join(", ")}
+                    </Typography>
+                  )}
+                </TableCell>
                 <TableCell>{r.enabled ? "yes" : <Chip size="small" label="disabled" />}</TableCell>
                 <TableCell>{r.lastScan ? formatDateTime(r.lastScan) : "never"}</TableCell>
                 <TableCell align="right">
@@ -546,10 +553,15 @@ function RangeDialog({ range, onClose }: { range: NetScanRange | null; onClose: 
   const qc = useQueryClient();
   const [form, setForm] = useState<RangeInput>({
     name: range?.name ?? "", cidr: range?.cidr ?? "", note: range?.note ?? "", enabled: range?.enabled ?? true,
+    exclude: range?.exclude ?? [],
   });
+  const [exclude, setExclude] = useState((range?.exclude ?? []).join(", "));
   const [err, setErr] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: () => (range ? updateNetScanRange(range.id, form) : createNetScanRange(form)),
+    mutationFn: () => {
+      const input = { ...form, exclude: exclude.split(/[\s,]+/).filter(Boolean) };
+      return range ? updateNetScanRange(range.id, input) : createNetScanRange(input);
+    },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["net-ranges"] }); onClose(); },
     onError: (e) => setErr(errText(e, "Could not save the range.")),
   });
@@ -563,6 +575,9 @@ function RangeDialog({ range, onClose }: { range: NetScanRange | null; onClose: 
           <TextField size="small" label="Network (CIDR)" placeholder="10.10.0.0/24" value={form.cidr}
             helperText="At most 1,024 addresses (a /22). Loopback, link-local and multicast are refused."
             onChange={(e) => setForm({ ...form, cidr: e.target.value })} />
+          <TextField size="small" label="Never scan" placeholder="10.10.0.45, 10.10.0.64/28" value={exclude}
+            helperText="Addresses or networks inside the range to leave alone, such as a honeypot. Separate with commas."
+            onChange={(e) => setExclude(e.target.value)} />
           <TextField size="small" label="Note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           <FormControlLabel control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
             label="Included in scheduled range scans" />

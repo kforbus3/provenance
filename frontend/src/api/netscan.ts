@@ -229,6 +229,7 @@ export interface NetScanRange {
   cidr: string;
   note: string;
   enabled: boolean;
+  exclude: string[];
   createdAt: string;
   lastScan?: string;
   lastLive: number;
@@ -334,6 +335,7 @@ export interface RangeInput {
   cidr: string;
   note: string;
   enabled: boolean;
+  exclude: string[];
 }
 
 export async function createNetScanRange(r: RangeInput): Promise<NetScanRange> {

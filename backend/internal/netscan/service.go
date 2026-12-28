@@ -594,7 +594,7 @@ func (s *Service) StartRange(bg context.Context, rng *models.NetScanRange, by *u
 func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.NetScanRange, by *uuid.UUID,
 	requester string, scheduled bool) error {
 	dctx, cancel := context.WithTimeout(ctx, s.cfg.Live().NetScanTimeout+time.Minute)
-	addrs, err := s.sc.discover(dctx, rng.CIDR)
+	addrs, err := s.sc.discover(dctx, rng.CIDR, rng.Exclude)
 	cancel()
 	if err != nil {
 		s.log.Warn("netscan range discovery failed", "range", rng.Name, "cidr", rng.CIDR, "err", err)
@@ -610,6 +610,11 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 	sem := make(chan struct{}, rangeConcurrency)
 	var wg sync.WaitGroup
 	for _, a := range addrs {
+		// The scanner leaves these out of discovery too. Checked again here so an
+		// older scanner image, which ignores the list, cannot lead to a full scan.
+		if isExcluded(a, rng.Exclude) {
+			continue
+		}
 		if jump[a] && !s.cfg.Live().NetScanIncludeJumpHost {
 			continue
 		}

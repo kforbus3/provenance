@@ -163,7 +163,8 @@ func TestNetScanRangesAndRangeScans(t *testing.T) {
 	name := "lab-" + uuid.NewString()[:8]
 	// A /24 of its own per run, so reruns against the same database do not collide.
 	third := int(uuid.New()[0])
-	r, err := s.CreateNetScanRange(ctx, name, fmt.Sprintf("10.77.%d.0/24", third), "", true, nil)
+	r, err := s.CreateNetScanRange(ctx, name, fmt.Sprintf("10.77.%d.0/24", third), "", true,
+		[]string{fmt.Sprintf("10.77.%d.5", third)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,10 +185,21 @@ func TestNetScanRangesAndRangeScans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(got.Exclude) != 1 {
+		t.Fatalf("exclusions not stored: %+v", got)
+	}
+	// An update that does not mention the exclusions must not drop them: losing one
+	// silently is how a honeypot gets scanned. An empty list does clear them.
+	if u, err := s.UpdateNetScanRange(ctx, r.ID, name, r.CIDR, "", true, nil); err != nil || len(u.Exclude) != 1 {
+		t.Fatalf("update without exclusions = %+v err=%v", u, err)
+	}
+	if u, err := s.UpdateNetScanRange(ctx, r.ID, name, r.CIDR, "", true, []string{}); err != nil || len(u.Exclude) != 0 {
+		t.Fatalf("clearing exclusions = %+v err=%v", u, err)
+	}
 	if got.LastScan == nil || got.LastLive != 2 {
 		t.Fatalf("range after scan = %+v", got)
 	}
-	if _, err := s.UpdateNetScanRange(ctx, uuid.New(), "x", "10.0.0.0/24", "", true); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateNetScanRange(ctx, uuid.New(), "x", "10.0.0.0/24", "", true, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update of a missing range returned %v", err)
 	}
 	scans, err := s.ListNetScans(ctx, nil, &r.ID, 10)

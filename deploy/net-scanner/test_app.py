@@ -8,6 +8,7 @@ parsers, fed real output captured from the tools -- and the safety policy, which
 must hold for every pass whatever else changes.
 """
 
+import ipaddress
 import io
 import os
 import socket
@@ -19,7 +20,7 @@ from fastapi.testclient import TestClient
 import app as appmod
 import probes
 from app import (
-    http_targets, network_plan, nuclei_cmd, parse_discover, parse_fingerprintx, parse_naabu,
+    http_targets, network_plan, nuclei_cmd, parse_discover, parse_fingerprintx, parse_naabu, range_hosts,
     parse_nuclei, port_spec, safe_extract, validate_cidr, validate_target,
 )
 
@@ -49,6 +50,26 @@ def test_naabu_ignores_noise_lines():
 def test_discover_sorts_addresses_numerically():
     text = '{"ip":"10.0.0.10","port":22}\n{"ip":"10.0.0.9","port":80}\n{"ip":"10.0.0.10","port":80}\n'
     assert parse_discover(text) == ["10.0.0.9", "10.0.0.10"]
+
+
+def test_range_hosts_never_contain_an_excluded_address():
+    net = ipaddress.ip_network("10.10.0.0/24")
+    assert range_hosts(net, None) == ["10.10.0.0/24"]
+    parts = [ipaddress.ip_network(h) for h in range_hosts(net, ["10.10.0.45", "10.10.0.16/30", "192.0.2.1"])]
+    covered = [a for p in parts for a in p]
+    assert len(covered) == len(set(covered)) == 256 - 5
+    assert ipaddress.ip_address("10.10.0.45") not in covered
+    assert ipaddress.ip_address("10.10.0.17") not in covered
+    assert range_hosts(net, ["10.10.0.0/16"]) == []
+
+
+def test_range_hosts_refuses_what_it_cannot_read():
+    for bad in (["printer"], "10.10.0.45"):
+        try:
+            range_hosts(ipaddress.ip_network("10.10.0.0/24"), bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad!r} was accepted")
 
 
 def test_fingerprintx_service():
@@ -179,7 +200,7 @@ def test_target_canonicalised():
 def test_cidr_size_cap():
     assert str(validate_cidr("10.10.0.0/24")) == "10.10.0.0/24"
     with pytest.raises(ValueError):
-        validate_cidr("10.0.0.0/16")
+        validate_cidr("10.10.0.0/16")
     with pytest.raises(ValueError):
         validate_cidr("127.0.0.0/30")
 

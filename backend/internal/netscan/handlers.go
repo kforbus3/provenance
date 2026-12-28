@@ -262,6 +262,67 @@ type rangeReq struct {
 	CIDR    string `json:"cidr"`
 	Note    string `json:"note"`
 	Enabled *bool  `json:"enabled"`
+	// Absent on an update means "leave them as they are", not "remove them".
+	Exclude *[]string `json:"exclude"`
+}
+
+// ValidateExclusions normalises the addresses and networks a range scan must skip.
+// Each must lie inside the range: one that does not would protect nothing, and is
+// most likely a typing mistake.
+func ValidateExclusions(cidr string, raw []string) ([]string, error) {
+	rng, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, r := range raw {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		pfx, err := parseExclusion(r)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an address or network to exclude", r)
+		}
+		if pfx.Bits() < rng.Bits() || !rng.Contains(pfx.Addr()) {
+			return nil, fmt.Errorf("%s is not inside %s", r, rng)
+		}
+		if pfx == rng {
+			return nil, fmt.Errorf("%s excludes the whole range; turn the range off instead", r)
+		}
+		s := pfx.String()
+		if pfx.IsSingleIP() {
+			s = pfx.Addr().String()
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func parseExclusion(s string) (netip.Prefix, error) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	pfx, err := netip.ParsePrefix(s)
+	return pfx.Masked(), err
+}
+
+// isExcluded reports whether an address is covered by a range's exclusions.
+func isExcluded(addr string, exclude []string) bool {
+	a, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	for _, e := range exclude {
+		if pfx, err := parseExclusion(e); err == nil && pfx.Contains(a.Unmap()) {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateRange canonicalises a CIDR and refuses what must not be scanned. The
@@ -315,7 +376,22 @@ func (h *handler) decodeRange(w http.ResponseWriter, r *http.Request) (rangeReq,
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
 		return rq, "", false
 	}
+	if rq.Exclude != nil {
+		ex, err := ValidateExclusions(cidr, *rq.Exclude)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, err.Error())
+			return rq, "", false
+		}
+		rq.Exclude = &ex
+	}
 	return rq, cidr, true
+}
+
+func (rq rangeReq) exclusions() []string {
+	if rq.Exclude == nil {
+		return nil
+	}
+	return *rq.Exclude
 }
 
 func (h *handler) createRange(w http.ResponseWriter, r *http.Request) {
@@ -325,7 +401,7 @@ func (h *handler) createRange(w http.ResponseWriter, r *http.Request) {
 	}
 	enabled := rq.Enabled == nil || *rq.Enabled
 	p := auth.MustPrincipal(r)
-	rng, err := h.d.Store.CreateNetScanRange(r.Context(), rq.Name, cidr, rq.Note, enabled, &p.UserID)
+	rng, err := h.d.Store.CreateNetScanRange(r.Context(), rq.Name, cidr, rq.Note, enabled, rq.exclusions(), &p.UserID)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			httpx.WriteError(w, http.StatusConflict, "that range is already defined")
@@ -334,7 +410,8 @@ func (h *handler) createRange(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusInternalServerError, "could not save range")
 		return
 	}
-	h.audit(r, "net_scan.range_create", map[string]any{"id": rng.ID, "name": rng.Name, "cidr": rng.CIDR})
+	h.audit(r, "net_scan.range_create", map[string]any{"id": rng.ID, "name": rng.Name, "cidr": rng.CIDR,
+		"exclude": rng.Exclude})
 	httpx.WriteJSON(w, http.StatusCreated, rng)
 }
 
@@ -354,7 +431,7 @@ func (h *handler) updateRange(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "enabled is required")
 		return
 	}
-	rng, err := h.d.Store.UpdateNetScanRange(r.Context(), id, rq.Name, cidr, rq.Note, *rq.Enabled)
+	rng, err := h.d.Store.UpdateNetScanRange(r.Context(), id, rq.Name, cidr, rq.Note, *rq.Enabled, rq.exclusions())
 	if errors.Is(err, store.ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "no such range")
 		return
@@ -364,7 +441,7 @@ func (h *handler) updateRange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "net_scan.range_update", map[string]any{"id": rng.ID, "name": rng.Name, "cidr": rng.CIDR,
-		"enabled": rng.Enabled})
+		"enabled": rng.Enabled, "exclude": rng.Exclude})
 	httpx.WriteJSON(w, http.StatusOK, rng)
 }
 

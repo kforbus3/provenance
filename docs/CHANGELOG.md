@@ -7,6 +7,9 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ## Unreleased
 
+- **Network ranges have a "Never scan" list.** Addresses or networks in it are not contacted at all, not even while
+  looking for live devices, so a scheduled range scan no longer sets off a honeypot. Rebuild the `net-scanner` image
+  along with the backend. Migration 0126 adds the column.
 - **File scanner: a copy of a packaged program is reported as low severity**, like the program itself. `socat` inside a
   container image was medium while the identical file on the host was low. A copy in a temporary directory keeps its
   severity. Run the install playbook again to update hosts.
