@@ -139,6 +139,9 @@ def digest(path):
 
 def database():
     c = sqlite3.connect(os.path.join(BASE, "inventory.db"))
+    # The service may write only its own directory, so SQLite has nowhere on disk for
+    # the scratch files of a large sort.
+    c.execute("PRAGMA temp_store=MEMORY")
     c.executescript("""
       CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, sig TEXT, sha TEXT, md5 TEXT, first_seen REAL, run INTEGER);
       CREATE INDEX IF NOT EXISTS files_sha ON files(sha);
