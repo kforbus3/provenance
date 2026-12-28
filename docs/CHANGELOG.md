@@ -5,6 +5,14 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## Unreleased
+
+- **File scanner: a copy of a packaged program is reported as low severity**, like the program itself. `socat` inside a
+  container image was medium while the identical file on the host was low. A copy in a temporary directory keeps its
+  severity. Run the install playbook again to update hosts.
+
+---
+
 ## v2.3.0 — 2026-12-28
 
 ### Detections: suspicious files and honeypot hits, in one place
