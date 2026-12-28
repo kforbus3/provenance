@@ -113,8 +113,8 @@ func (c *sidecar) scan(ctx context.Context, r scanRequest) (*sidecarResult, erro
 	return &out, nil
 }
 
-func (c *sidecar) discover(ctx context.Context, cidr string) ([]string, error) {
-	b, _ := json.Marshal(map[string]string{"cidr": cidr})
+func (c *sidecar) discover(ctx context.Context, cidr string, exclude []string) ([]string, error) {
+	b, _ := json.Marshal(map[string]any{"cidr": cidr, "exclude": exclude})
 	var out struct {
 		Addresses []string `json:"addresses"`
 	}

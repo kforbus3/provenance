@@ -501,14 +501,14 @@ func (s *Store) FailStaleNetScans(ctx context.Context, lease time.Duration, self
 
 // --- ranges ------------------------------------------------------------------------
 
-const netRangeCols = `r.id, r.name, host(r.cidr) || '/' || masklen(r.cidr), r.note, r.enabled, r.created_at,
+const netRangeCols = `r.id, r.name, host(r.cidr) || '/' || masklen(r.cidr), r.note, r.enabled, r.exclude, r.created_at,
 	(SELECT max(ns.created_at) FROM net_scans ns WHERE ns.range_id=r.id),
 	(SELECT count(*) FROM net_scans ns WHERE ns.range_id=r.id
 	   AND ns.run_id = (SELECT n3.run_id FROM net_scans n3 WHERE n3.range_id=r.id ORDER BY n3.created_at DESC LIMIT 1))`
 
 func scanNetRange(row interface{ Scan(...any) error }) (*models.NetScanRange, error) {
 	var r models.NetScanRange
-	if err := row.Scan(&r.ID, &r.Name, &r.CIDR, &r.Note, &r.Enabled, &r.CreatedAt, &r.LastScan, &r.LastLive); err != nil {
+	if err := row.Scan(&r.ID, &r.Name, &r.CIDR, &r.Note, &r.Enabled, &r.Exclude, &r.CreatedAt, &r.LastScan, &r.LastLive); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -542,21 +542,24 @@ func (s *Store) GetNetScanRange(ctx context.Context, id uuid.UUID) (*models.NetS
 }
 
 // CreateNetScanRange stores a new range. cidr must already be validated.
-func (s *Store) CreateNetScanRange(ctx context.Context, name, cidr, note string, enabled bool, by *uuid.UUID) (*models.NetScanRange, error) {
+func (s *Store) CreateNetScanRange(ctx context.Context, name, cidr, note string, enabled bool, exclude []string, by *uuid.UUID) (*models.NetScanRange, error) {
 	var id uuid.UUID
 	if err := s.pool.QueryRow(ctx, `
-		INSERT INTO net_scan_ranges (name, cidr, note, enabled, created_by) VALUES ($1,$2::cidr,$3,$4,$5) RETURNING id`,
-		name, cidr, note, enabled, by).Scan(&id); err != nil {
+		INSERT INTO net_scan_ranges (name, cidr, note, enabled, created_by, exclude)
+		VALUES ($1,$2::cidr,$3,$4,$5,COALESCE($6::text[],'{}')) RETURNING id`,
+		name, cidr, note, enabled, by, exclude).Scan(&id); err != nil {
 		return nil, err
 	}
 	return s.GetNetScanRange(ctx, id)
 }
 
-// UpdateNetScanRange replaces a range's editable fields.
-func (s *Store) UpdateNetScanRange(ctx context.Context, id uuid.UUID, name, cidr, note string, enabled bool) (*models.NetScanRange, error) {
+// UpdateNetScanRange replaces a range's editable fields. A nil exclude keeps the
+// exclusions already stored; an empty one clears them.
+func (s *Store) UpdateNetScanRange(ctx context.Context, id uuid.UUID, name, cidr, note string, enabled bool, exclude []string) (*models.NetScanRange, error) {
 	tag, err := s.pool.Exec(ctx, `
-		UPDATE net_scan_ranges SET name=$2, cidr=$3::cidr, note=$4, enabled=$5 WHERE id=$1`,
-		id, name, cidr, note, enabled)
+		UPDATE net_scan_ranges SET name=$2, cidr=$3::cidr, note=$4, enabled=$5,
+		       exclude=COALESCE($6::text[], exclude) WHERE id=$1`,
+		id, name, cidr, note, enabled, exclude)
 	if err != nil {
 		return nil, err
 	}

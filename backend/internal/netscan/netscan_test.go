@@ -350,3 +350,18 @@ func TestValidateRange(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateExclusions(t *testing.T) {
+	got, err := ValidateExclusions("10.10.0.0/24", []string{" 10.10.0.45 ", "", "10.10.0.45", "10.10.0.19/30"})
+	if err != nil || len(got) != 2 || got[0] != "10.10.0.45" || got[1] != "10.10.0.16/30" {
+		t.Fatalf("got %v err=%v", got, err)
+	}
+	for _, bad := range []string{"10.10.1.1", "10.10.0.0/16", "10.10.0.0/24", "printer", "::1"} {
+		if _, err := ValidateExclusions("10.10.0.0/24", []string{bad}); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if !isExcluded("10.10.0.45", got) || !isExcluded("10.10.0.18", got) || isExcluded("10.10.0.24", got) {
+		t.Error("isExcluded is wrong")
+	}
+}

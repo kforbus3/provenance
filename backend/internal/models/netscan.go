@@ -129,11 +129,13 @@ type NetFinding struct {
 
 // NetScanRange is an operator-defined network range to scan for unmanaged devices.
 type NetScanRange struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	CIDR      string     `json:"cidr"`
-	Note      string     `json:"note"`
-	Enabled   bool       `json:"enabled"`
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	CIDR    string    `json:"cidr"`
+	Note    string    `json:"note"`
+	Enabled bool      `json:"enabled"`
+	// Addresses and networks inside the range that are never contacted.
+	Exclude   []string   `json:"exclude"`
 	CreatedAt time.Time  `json:"createdAt"`
 	LastScan  *time.Time `json:"lastScan,omitempty"`
 	// Addresses found live on the last scan.

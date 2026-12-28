@@ -32,6 +32,7 @@ type fakeSidecar struct {
 	overlay string
 	results map[string]any
 	found   []string // what /discover reports
+	exclude []string // what /discover was asked to leave out
 }
 
 func (f *fakeSidecar) handler(t *testing.T, token string) http.Handler {
@@ -63,6 +64,13 @@ func (f *fakeSidecar) handler(t *testing.T, token string) http.Handler {
 			}
 			_ = json.NewEncoder(w).Encode(res)
 		case "/discover":
+			var req struct {
+				Exclude []string `json:"exclude"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			f.mu.Lock()
+			f.exclude = req.Exclude
+			f.mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"addresses": f.found})
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -249,7 +257,7 @@ func TestRangeScanAttachesKnownHosts(t *testing.T) {
 	// same database cannot be the one matched.
 	n := int(uuid.New()[0])
 	addr := func(last int) string { return fmt.Sprintf("10.89.%d.%d", n, last) }
-	fs := &fakeSidecar{overlay: "ok", found: []string{addr(1), addr(7)}, results: map[string]any{
+	fs := &fakeSidecar{overlay: "ok", found: []string{addr(1), addr(5), addr(7)}, results: map[string]any{
 		addr(7): map[string]any{"target": addr(7), "reachable": true, "openPorts": []int{22}},
 	}}
 	srv := httptest.NewServer(fs.handler(t, "tok"))
@@ -260,7 +268,8 @@ func TestRangeScanAttachesKnownHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rng, err := st.CreateNetScanRange(ctx, "r-"+uuid.NewString()[:6], fmt.Sprintf("10.89.%d.0/29", n), "", true, nil)
+	rng, err := st.CreateNetScanRange(ctx, "r-"+uuid.NewString()[:6], fmt.Sprintf("10.89.%d.0/29", n), "", true,
+		[]string{addr(5)}, nil) // discovered all the same, as by an older scanner
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,6 +292,9 @@ func TestRangeScanAttachesKnownHosts(t *testing.T) {
 	// when it turns out to be a known host.
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
+	if len(fs.exclude) != 1 || fs.exclude[0] != addr(5) {
+		t.Fatalf("discovery was asked to leave out %v", fs.exclude)
+	}
 	if r := fs.rates[addr(7)]; r != 0 {
 		t.Fatalf("range scan asked for rate %d, want the sidecar default (0)", r)
 	}

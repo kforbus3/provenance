@@ -184,6 +184,32 @@ def validate_cidr(raw: str) -> ipaddress._BaseNetwork:
     return net
 
 
+def range_hosts(net: ipaddress._BaseNetwork, exclude) -> list[str]:
+    """The range as networks that together cover all of it except the exclusions.
+
+    Discovery itself connects to every address, so leaving an address out of the
+    results is not enough: a honeypot would already have raised its alarm."""
+    if exclude is None:
+        exclude = []
+    if not isinstance(exclude, list):
+        raise ValueError("exclude must be a list")
+    parts = [net]
+    for raw in exclude:
+        try:
+            ex = ipaddress.ip_network(str(raw).strip(), strict=False)
+        except ValueError:
+            raise ValueError(f"not an address or network to exclude: {raw!r}")
+        if ex.version != net.version:
+            continue
+        kept = []
+        for p in parts:
+            if p.subnet_of(ex):
+                continue
+            kept.extend(p.address_exclude(ex) if ex.subnet_of(p) else [p])
+        parts = kept
+    return [str(p) for p in sorted(parts)]
+
+
 def nuclei_rate(raw) -> int:
     """The request's nucleiRate, clamped to [10, NUCLEI_RATE_MAX]; the default when absent."""
     if raw in (None, 0):
@@ -283,11 +309,11 @@ def quick_cmd(target: str, rate: int = PORT_RATE) -> list[str]:
     ]
 
 
-def discover_cmd(cidr: str, rate: int = PORT_RATE) -> list[str]:
+def discover_cmd(hosts: list[str], rate: int = PORT_RATE) -> list[str]:
     # A range is found with the common ports, then each live address gets the full
     # sweep through /scan. 65535 ports times 1024 addresses would take most of a day.
     return [
-        "naabu", "-host", cidr, "-top-ports", "1000", "-s", "c", "-Pn",
+        "naabu", "-host", ",".join(hosts), "-top-ports", "1000", "-s", "c", "-Pn",
         "-rate", str(rate), "-c", "50", "-retries", "1", "-timeout", "800",
         "-json", "-silent", "-no-color", "-duc",
     ]
@@ -952,11 +978,14 @@ async def discover(request: Request):
     try:
         body = await request.json()
         net = validate_cidr(body.get("cidr", ""))
+        hosts = range_hosts(net, body.get("exclude"))
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    if not hosts:
+        return JSONResponse({"cidr": str(net), "addresses": []})
     async with _scan_sem:
         try:
-            out = await _run(discover_cmd(str(net)), SCAN_TIMEOUT)
+            out = await _run(discover_cmd(hosts), SCAN_TIMEOUT)
         except subprocess.TimeoutExpired:
             return JSONResponse({"error": "discovery timed out"}, status_code=504)
     return JSONResponse({"cidr": str(net), "addresses": parse_discover(out.stdout.decode(errors="replace"))})
