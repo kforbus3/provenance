@@ -12,12 +12,12 @@ OUT = os.environ.get("HONEYPOT_REPORT_DIR", "/var/lib/provenance/detections")
 KEEP = timedelta(days=30)
 IGNORE = set(os.environ.get("HONEYPOT_IGNORE", "").split())
 
-SERVICES = {2000: "FTP", 3000: "web", 3001: "web", 4000: "SSH", 4001: "SSH", 4002: "SSH", 5000: "file share",
-            5001: "port scan", 5002: "port scan", 5003: "port scan", 5004: "port scan", 5005: "port scan",
-            6001: "Telnet", 6002: "Telnet", 7001: "web proxy", 8001: "MySQL", 9001: "MSSQL", 9002: "MSSQL",
-            9003: "MSSQL", 10001: "TFTP", 11001: "NTP", 12001: "VNC", 13001: "SNMP", 14001: "RDP",
-            15001: "SIP", 16001: "Git", 17001: "Redis", 18001: "TCP"}
-LOGIN = {2000, 3001, 4002, 6001, 6002, 7001, 8001, 9001, 9002, 12001, 14001}
+# OpenCanary's event numbers, by thousands, and the ones that mean somebody tried
+# to log in rather than only connected.
+SERVICES = {2: "FTP", 3: "web", 4: "SSH", 5: "file share", 6: "Telnet", 7: "web proxy", 8: "MySQL", 9: "MSSQL",
+            10: "TFTP", 11: "NTP", 12: "VNC", 13: "SNMP", 14: "RDP", 15: "SIP", 16: "Git", 17: "Redis",
+            18: "TCP", 20: "MongoDB"}
+LOGIN = {2000, 3001, 4002, 6001, 7001, 8001, 9001, 9002, 12001, 20001}
 
 
 def lines():
@@ -46,31 +46,46 @@ def main():
         if not src or src in IGNORE or now - when > KEEP:
             continue
         events += 1
-        svc = SERVICES.get(kind, "service %d" % kind)
-        d = found.setdefault((src, svc), {"n": 0, "first": when, "last": when, "ports": set(), "users": [], "login": False, "data": {}})
+        svc = SERVICES.get(kind // 1000, "service %d" % kind)
+        if 5001 <= kind <= 5005:
+            svc = "port scan"
+        elif kind == 9003:  # numbered with MSSQL, but it is a MySQL connection
+            svc = "MySQL"
+        # A connection to the file share that never opened a file is only visible as
+        # a connection.
+        if svc == "port scan" and str(e.get("dst_port")) == "445":
+            svc = "file share"
+        d = found.setdefault((src, svc), {"n": 0, "first": when, "last": when, "ports": set(), "files": [], "users": [], "login": False, "data": {}})
         d["n"] += 1
         d["first"], d["last"] = min(d["first"], when), max(d["last"], when)
         d["ports"].add(str(e.get("dst_port", "")))
         d["login"] |= kind in LOGIN
         data = e.get("logdata") if isinstance(e.get("logdata"), dict) else {}
-        user = data.get("USERNAME")
+        user = data.get("USERNAME") or data.get("USER")
         if user and str(user) not in d["users"]:
             d["users"].append(str(user))
+        # Samba logs the share when it is connected to and the file when one is read.
+        name = str(data.get("FILENAME") or "")
+        if name and name != data.get("SHARENAME") and name not in d["files"]:
+            d["files"].append(name)
         # Passwords tried are left out: a person who mistyped the host name may
         # have offered a real one.
-        for k in ("PATH", "USERAGENT", "REMOTEVERSION", "FILENAME", "SHARENAME", "AUDITACTION"):
+        for k in ("PATH", "USERAGENT", "REMOTEVERSION", "SHARENAME"):
             if data.get(k):
                 d["data"][k.lower()] = str(data[k])[:200]
     dets = []
     for (src, svc), d in found.items():
-        what = "Port scan of the honeypot" if svc == "port scan" else (
-            "Login attempt on honeypot %s" % svc if d["login"] else "Honeypot %s opened" % svc)
+        what = "Honeypot ports probed" if svc == "port scan" else (
+            "Login attempt on honeypot %s" % svc if d["login"] else
+            "Honeypot files read" if d["files"] else "Honeypot %s opened" % svc)
         attrs = {"service": svc, "ports": ", ".join(sorted(d["ports"])[:20])}
         if d["users"]:
             attrs["user names tried"] = ", ".join(d["users"][:20])
+        if d["files"]:
+            attrs["files read"] = ", ".join(d["files"][:20])
         attrs.update(d["data"])
         dets.append({"id": hashlib.sha256(("%s|%s" % (src, svc)).encode()).hexdigest()[:40],
-                     "severity": "critical" if d["login"] or svc == "file share" else "high",
+                     "severity": "critical" if d["login"] or d["files"] else "high",
                      "title": what, "subject": src,
                      "detail": "Nothing legitimate uses this machine. Find out what runs at %s and why it connected." % src,
                      "count": d["n"], "firstSeen": d["first"].isoformat(), "lastSeen": d["last"].isoformat(), "attrs": attrs})

@@ -22,6 +22,7 @@ operators acknowledge, resolve or ignore each finding with a note. It needs the 
   leaves the host.
 - **A reporter for OpenCanary honeypots** (`deploy/detections/honeypot-report.py`).
 - **A new notification, "Security detection on a host"**, one per report, for findings of medium severity or higher.
+- **Dependency fixes**: `etree` 1.7.1 (GO-2026-6817, reachable through SAML sign-in) and `axios` (GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r).
 - **A tool that stops reporting is shown as overdue**, so an empty list is not mistaken for a clean host.
 
 See [Detections](./detections.md). Migration `0125` adds two tables.
