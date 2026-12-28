@@ -5,6 +5,29 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.3.0 — 2026-12-28
+
+### Detections: suspicious files and honeypot hits, in one place
+
+**A new page, Security → Detections, shows what security tools running on the hosts found**, and lets
+operators acknowledge, resolve or ignore each finding with a note. It needs the **Host.Scan** permission.
+
+- **Reports are pulled, not pushed.** A tool writes a JSON file on its host and the monitor reads it over
+  the SSH connection it already makes every sweep, so no host holds a credential for Provenance and a
+  finding belongs to the host it was read from. What a host reports is bounded and cleaned before it is stored.
+- **A file scanner, installed by a playbook** (`deploy/detections/install-filescan.yml`). It keeps an inventory
+  of every executable, library and script on a Debian or Ubuntu host, checks each against the YARA Forge
+  malware rules, and checks everything again when the rules change, so a file that was unknown when it arrived is
+  still caught later. It also reports packaged programs whose content no longer matches the package. Nothing
+  leaves the host.
+- **A reporter for OpenCanary honeypots** (`deploy/detections/honeypot-report.py`).
+- **A new notification, "Security detection on a host"**, one per report, for findings of medium severity or higher.
+- **A tool that stops reporting is shown as overdue**, so an empty list is not mistaken for a clean host.
+
+See [Detections](./detections.md). Migration `0125` adds two tables.
+
+---
+
 ## v2.2.25 — 2026-12-23
 
 ### The monitor logged into every overlay host twice per sweep

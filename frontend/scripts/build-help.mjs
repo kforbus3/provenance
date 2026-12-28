@@ -29,6 +29,7 @@ const DOCS = [
   { file: "kubernetes.md", title: "Kubernetes Access", category: "Brokered access", order: 9 },
   { file: "external-secrets.md", title: "External Secrets Manager", category: "Security", order: 9.5 },
   { file: "kms.md", title: "Encryption at Rest (KMS)", category: "Security", order: 10 },
+  { file: "detections.md", title: "Detections", category: "Security", order: 10.5 },
   { file: "behavior-analytics.md", title: "Behavior Analytics (UEBA)", category: "Security", order: 11 },
   { file: "federation.md", title: "Multi-Site Federation", category: "Administration", order: 11.5 },
   { file: "api.md", title: "API Reference", category: "Reference", order: 12 },

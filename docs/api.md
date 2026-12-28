@@ -728,6 +728,7 @@ admin guide, "Network scanning (exposure)".
 - **`GET /net-scans/hosts/{hostId}`** and **`GET /net-scans/{id}`** — scans with `services`, `findings` and the host's `listeners` (`listenersKnown: false` when they could not be collected). Findings carrying CVEs have `corroboration`: `confirmed` (the host's package scan reports the same CVE) or `banner-only` (it does not — likely a false positive).
 - **`GET /vuln-scans/{id}`** findings carry `exposure` when a network scan reached a port served by a process the package owns (`via: binary`) or is loaded into (`via: library`), or a network check reported the same CVE (`networkConfirmed`).
 - **Ranges** — `{ "name", "cidr", "note", "enabled" }`. The CIDR is stored as its network address; at most 1,024 addresses; loopback, link-local and multicast are refused. `enabled` is required on `PUT`.
+- **Detections** (`Host.Scan`) — `GET /detections?state=` lists what tools on the hosts found (`open`, `acknowledged`, `resolved`, `ignored`, or every state); `GET /detections/summary` gives the count per state and each tool's last report; `POST /detections/state` with `{ "ids": [], "state", "note" }` records a decision. An empty note keeps the previous one. See [Detections](./detections.md).
 - **Reports** — `GET /reports/network-exposure.csv?from=&to=` (`Audit.View`): one row per finding, plus one per unreachable address with the reason.
 
 ## Imaging and OS updates

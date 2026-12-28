@@ -1,0 +1,197 @@
+# Installs the Provenance file scanner on Debian and Ubuntu hosts: every executable,
+# library and script is checked against the YARA Forge malware rules, daily and
+# whenever the rules change. Findings appear under Security > Detections.
+#
+# Nothing leaves the host; it downloads rules from github.com. To remove it, run the
+# playbook with filescan_state: absent.
+#
+# Generated from filescan.py by build.py; edit those, not this file.
+- name: Install the Provenance file scanner
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    filescan_state: present
+    # Directories to skip on every host, and on particular hosts by name.
+    filescan_exclude: []
+    filescan_exclude_by_host: {}
+    # The account Provenance logs in with, which must be able to read the report.
+    filescan_reader: "{{ ansible_user | default('prov') }}"
+  tasks:
+    - name: Not a Debian-family host, nothing to do
+      ansible.builtin.meta: end_host
+      when: ansible_facts['os_family'] != 'Debian'
+
+    - name: Remove the scanner
+      when: filescan_state == 'absent'
+      block:
+        - name: Stop the timer
+          ansible.builtin.systemd:
+            name: provenance-filescan.timer
+            state: stopped
+            enabled: false
+          failed_when: false
+        - name: Delete its files (the copies of flagged files are kept)
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/systemd/system/provenance-filescan.timer
+            - /etc/systemd/system/provenance-filescan.service
+            - /etc/systemd/system/provenance-filescan-rules.service
+            - /usr/local/sbin/provenance-filescan
+            - /var/lib/provenance/detections/filescan.json
+        - name: Reload systemd
+          ansible.builtin.systemd:
+            daemon_reload: true
+        - name: Done
+          ansible.builtin.meta: end_host
+
+    - name: Install YARA
+      ansible.builtin.apt:
+        name: [yara, python3]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the state directory
+      ansible.builtin.file:
+        path: /var/lib/provenance
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the private directory
+      ansible.builtin.file:
+        path: /var/lib/provenance/filescan
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create the report directory
+      ansible.builtin.file:
+        path: /var/lib/provenance/detections
+        state: directory
+        owner: root
+        group: "{{ filescan_reader }}"
+        mode: "2750"
+
+    - name: Create the configuration directory
+      ansible.builtin.file:
+        path: /etc/provenance-filescan/rules.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the directories to skip
+      ansible.builtin.copy:
+        dest: /etc/provenance-filescan/exclude
+        content: |
+          # Directories the file scanner skips, one per line. Managed by Provenance.
+          {% for d in filescan_exclude + filescan_exclude_by_host.get(inventory_hostname, []) %}
+          {{ d }}
+          {% endfor %}
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install the scanner
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/provenance-filescan
+        owner: root
+        group: root
+        mode: "0755"
+        content: !unsafe |
+@@FILESCAN@@
+
+    - name: Install the rule update service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/provenance-filescan-rules.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Update the Provenance file scanner rules
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/provenance-filescan update-rules
+          Nice=19
+          ProtectSystem=strict
+          ReadWritePaths=/var/lib/provenance
+          ProtectHome=yes
+          PrivateTmp=yes
+          PrivateDevices=yes
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=
+
+    - name: Install the scan service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/provenance-filescan.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Provenance file scanner
+          Wants=provenance-filescan-rules.service
+          After=provenance-filescan-rules.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/sbin/provenance-filescan run
+          TimeoutStartSec=8h
+          # Out of the way of whatever the host is for.
+          Nice=19
+          IOSchedulingClass=idle
+          CPUWeight=10
+          CPUQuota=150%
+          MemoryMax=1500M
+          # It reads files that may be hostile, as root: it can read everything,
+          # write only its own directory, and has no network.
+          ProtectSystem=strict
+          ReadWritePaths=/var/lib/provenance
+          PrivateNetwork=yes
+          NoNewPrivileges=yes
+          CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+          ProtectKernelModules=yes
+          ProtectKernelTunables=yes
+
+    - name: Install the timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/provenance-filescan.timer
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Daily Provenance file scan
+
+          [Timer]
+          OnCalendar=*-*-* 02:00:00
+          RandomizedDelaySec=3h
+          FixedRandomDelay=yes
+          Persistent=yes
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: Download the rules
+      ansible.builtin.command: /usr/local/sbin/provenance-filescan update-rules
+      register: rules
+      changed_when: false
+
+    - name: Enable the timer
+      ansible.builtin.systemd:
+        name: provenance-filescan.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    # The first scan reads every executable on the host, so it is started and left to
+    # run; Provenance shows the result when it finishes.
+    - name: Start the first scan
+      ansible.builtin.systemd:
+        name: provenance-filescan.service
+        state: started
+        no_block: true
