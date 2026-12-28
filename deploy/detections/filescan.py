@@ -262,17 +262,24 @@ def is_elf(path):
 
 def findings(c, sums):
     out = []
+    known = set().union(*sums.values())
     for path, sha, md5, first, matches in c.execute(
             "SELECT f.path, f.sha, f.md5, f.first_seen, c.matches FROM files f JOIN content c USING (sha) WHERE c.matches <> '[]'"):
         ms = json.loads(matches)
         packaged = md5 in sums.get(path, ())
-        sev = grade(ms, packaged)
+        # The same content somewhere else, such as in a container image, is the same
+        # program. In a scratch directory it stays suspicious: that is where an
+        # intruder puts a copy of a legitimate tool.
+        copy = not packaged and md5 in known and not path.startswith(HOT)
+        sev = grade(ms, packaged or copy)
         if sev != "low":
             keep_copy(path, sha)
         top = max(ms, key=lambda m: m["score"])
         detail = "\n".join("%s (score %d): %s" % (m["rule"], m["score"], m["description"]) for m in ms[:10])
         if packaged:
             detail += "\n\nThis file is part of an installed Debian package and is unchanged, so this is most likely a legitimate tool."
+        elif copy:
+            detail += "\n\nThis file is identical to one from a Debian package installed on this host, so this is most likely a legitimate tool."
         out.append({"id": "yara:" + hashlib.sha256((path + "\0" + sha).encode(errors="surrogateescape")).hexdigest()[:40],
                     "severity": sev, "title": "Matches " + top["rule"].replace("_", " "), "subject": path, "detail": detail,
                     "count": 1, "firstSeen": iso(first), "lastSeen": now(),

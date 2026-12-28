@@ -27,7 +27,7 @@ New detections of medium severity or higher send the **Security detection on a h
 - `/etc/provenance-filescan/rules.d/*.yar` adds your own rules at the next rule update.
 - `/var/lib/provenance/filescan/vault/` keeps copies of flagged files, named by SHA-256 and readable only by root.
 
-Network shares, container views and files over 64 MB are not scanned. A match on an unchanged file from an installed package is reported as low severity.
+Network shares, container views and files over 64 MB are not scanned. A match on an unchanged file from an installed package is reported as low severity, and so is an identical copy elsewhere, such as in a container image. A copy in a temporary directory keeps its severity.
 
 ## Honeypots
 
