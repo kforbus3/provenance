@@ -275,6 +275,8 @@ type row struct {
 	id   uuid.UUID
 	t    target
 	warn string // a planning note carried onto the scan (e.g. the overlay was not scanned)
+	// gentle: a range address that matches no known host, scanned at the slowest rates.
+	gentle bool
 }
 
 func (s *Service) runHost(ctx context.Context, h *models.Host, rows []row) {
@@ -305,8 +307,10 @@ func probePorts(h *models.Host) []int {
 	return []int{p, 22, 443, 80}
 }
 
+// scanOne scans one address and records the result. It reports whether the device
+// stopped answering while it was being scanned.
 func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners []models.NetListener,
-	lwarn string, probe []int) {
+	lwarn string, probe []int) (stopped bool) {
 	label := r.t.Addr
 	if h != nil {
 		label = h.Hostname
@@ -314,11 +318,11 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 	if r.t.Unreachable != "" {
 		s.complete(ctx, r.id, store.NetScanResult{Status: models.NetScanUnreachable, Reason: r.t.Unreachable,
 			Listeners: listeners}, label, r.t.Path)
-		return
+		return false
 	}
 	sctx, cancel := context.WithTimeout(ctx, s.cfg.Live().NetScanTimeout+time.Minute)
 	defer cancel()
-	req := scanRequest{Target: r.t.Addr, TCPPorts: "full", UDP: true, AliveProbePorts: probe}
+	req := scanRequest{Target: r.t.Addr, TCPPorts: "full", UDP: true, AliveProbePorts: probe, Gentle: r.gentle}
 	// An enrolled host is a server that can take a brisker rate; at the sidecar's
 	// default, a host serving six web ports took 15 minutes per path. Everything else
 	// keeps the sidecar's gentler default: range addresses (h == nil), and hosts that
@@ -334,7 +338,15 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 		if ferr := s.store.FailNetScan(ctx, r.id, err.Error()); ferr != nil {
 			s.log.Warn("netscan: record failure", "target", label, "err", ferr)
 		}
-		return
+		return false
+	}
+	// Cut short before any port was found: "no open ports" would read as clean.
+	if res.Stopped && len(res.OpenPorts) == 0 {
+		s.log.Warn("netscan stopped: device stopped answering", "target", label, "path", r.t.Path)
+		if ferr := s.store.FailNetScan(ctx, r.id, strings.Join(res.Errors, "; ")); ferr != nil {
+			s.log.Warn("netscan: record failure", "target", label, "err", ferr)
+		}
+		return true
 	}
 	if !res.Reachable {
 		reason := res.Reason
@@ -343,7 +355,7 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 		}
 		s.complete(ctx, r.id, store.NetScanResult{Status: models.NetScanUnreachable, Reason: reason,
 			TemplatesVersion: res.templatesVersion(), Listeners: listeners, DurationSec: res.DurationSec}, label, r.t.Path)
-		return
+		return false
 	}
 	services, findings := merge(res, listeners)
 	var warnings []string
@@ -364,6 +376,7 @@ func (s *Service) scanOne(ctx context.Context, r row, h *models.Host, listeners 
 		OpenPorts: len(res.OpenPorts), Listeners: listeners, Warnings: warnings, DurationSec: res.DurationSec,
 		Services: services, Findings: findings,
 	}, label, r.t.Path)
+	return res.Stopped
 }
 
 func (s *Service) complete(ctx context.Context, id uuid.UUID, res store.NetScanResult, label, path string) {
@@ -569,8 +582,10 @@ func dedupe(in []string) []string {
 
 // --- ranges --------------------------------------------------------------------------
 
-// rangeConcurrency bounds addresses of one range scanned at once.
-const rangeConcurrency = 2
+// rangeStopAfter is how many devices in a row may stop answering before the rest of
+// a range is left alone. One can be a device that was switched off; two in a row
+// means the scan is overloading something they share, such as a router.
+const rangeStopAfter = 2
 
 // StartRange discovers live addresses in a range and scans each, in the background.
 // It returns the run id at once; rows appear as addresses are found. wait blocks
@@ -607,8 +622,7 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 	if err != nil {
 		s.log.Warn("netscan range: address index", "err", err)
 	}
-	sem := make(chan struct{}, rangeConcurrency)
-	var wg sync.WaitGroup
+	var rows []row
 	for _, a := range addrs {
 		// The scanner leaves these out of discovery too. Checked again here so an
 		// older scanner image, which ignores the list, cannot lead to a full scan.
@@ -631,16 +645,27 @@ func (s *Service) runRange(ctx context.Context, runID uuid.UUID, rng *models.Net
 		if err := s.store.StartNetScan(ctx, id); err != nil {
 			s.log.Warn("netscan range: start", "addr", a, "err", err)
 		}
-		wg.Add(1)
-		go func(id uuid.UUID, a string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			s.scanOne(ctx, row{id: id, t: target{Path: models.NetPathRange, Addr: a}}, nil, nil, "",
-				[]int{22, 80, 443, 3389})
-		}(id, a)
+		rows = append(rows, row{id: id, t: target{Path: models.NetPathRange, Addr: a}, gentle: hid == nil})
 	}
-	wg.Wait()
+	// One address at a time: they usually share a small router or access point.
+	inARow := 0
+	for i, r := range rows {
+		if !s.scanOne(ctx, r, nil, nil, "", []int{22, 80, 443, 3389}) {
+			inARow = 0
+			continue
+		}
+		if inARow++; inARow < rangeStopAfter {
+			continue
+		}
+		msg := fmt.Sprintf("not scanned: the range scan stopped because %d devices in a row stopped answering", inARow)
+		for _, left := range rows[i+1:] {
+			if err := s.store.FailNetScan(ctx, left.id, msg); err != nil {
+				s.log.Warn("netscan range: record skipped address", "addr", left.t.Addr, "err", err)
+			}
+		}
+		s.log.Warn("netscan range stopped early", "range", rng.Name, "cidr", rng.CIDR, "skipped", len(rows)-i-1)
+		return fmt.Errorf("scan of %s stopped early: %d devices in a row stopped answering", rng.CIDR, inARow)
+	}
 	s.log.Info("netscan range finished", "range", rng.Name, "cidr", rng.CIDR, "live", len(addrs))
 	return nil
 }

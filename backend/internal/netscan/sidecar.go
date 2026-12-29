@@ -102,6 +102,8 @@ type scanRequest struct {
 	AliveProbePorts []int  `json:"aliveProbePorts,omitempty"`
 	// NucleiRate is 0 to take the sidecar's default.
 	NucleiRate int `json:"nucleiRate,omitempty"`
+	// Gentle asks for the sidecar's slowest rates, for a device nobody has vouched for.
+	Gentle bool `json:"gentle,omitempty"`
 }
 
 func (c *sidecar) scan(ctx context.Context, r scanRequest) (*sidecarResult, error) {

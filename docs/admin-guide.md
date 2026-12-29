@@ -1502,7 +1502,10 @@ fleet's own connections.
 appliances, the gateway. Define them on the Network exposure page (`System.Configure`;
 at most 1,024 addresses, loopback/link-local/multicast refused). A range scan finds
 live addresses with the common ports, then scans each like a host (without a
-listener list). An address that matches a managed host is attached to it. **Never scan**
+listener list), one at a time. An address that matches a managed host is attached to
+it; any other is scanned at a slower rate (`NETSCAN_GENTLE_PORT_RATE`, 100 a second, and
+`NETSCAN_GENTLE_NUCLEI_RATE`, 50), because it may be a small device. Any scan stops when
+the device stops answering ping, and two such devices in a row end the range. **Never scan**
 lists addresses or networks inside the range that are left alone completely, during
 discovery too: use it for a [honeypot](./detections.md), where every connection is an
 alert, or a device that misbehaves when scanned. It applies to range scans only; a

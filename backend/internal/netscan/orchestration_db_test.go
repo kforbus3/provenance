@@ -29,6 +29,7 @@ type fakeSidecar struct {
 	mu      sync.Mutex
 	targets []string
 	rates   map[string]int
+	gentle  map[string]bool
 	overlay string
 	results map[string]any
 	found   []string // what /discover reports
@@ -54,7 +55,9 @@ func (f *fakeSidecar) handler(t *testing.T, token string) http.Handler {
 			f.targets = append(f.targets, req.Target)
 			if f.rates == nil {
 				f.rates = map[string]int{}
+				f.gentle = map[string]bool{}
 			}
+			f.gentle[req.Target] = req.Gentle
 			f.rates[req.Target] = req.NucleiRate
 			res, ok := f.results[req.Target]
 			f.mu.Unlock()
@@ -297,5 +300,59 @@ func TestRangeScanAttachesKnownHosts(t *testing.T) {
 	}
 	if r := fs.rates[addr(7)]; r != 0 {
 		t.Fatalf("range scan asked for rate %d, want the sidecar default (0)", r)
+	}
+}
+
+// Two devices in a row that stop answering end the range: the rest are recorded as not
+// scanned, not contacted. An address no host is known by is scanned gently.
+func TestRangeScanStopsWhenDevicesGoQuiet(t *testing.T) {
+	n := int(uuid.New()[0])
+	addr := func(last int) string { return fmt.Sprintf("10.88.%d.%d", n, last) }
+	quiet := func(a string, ports []int) map[string]any {
+		return map[string]any{"target": a, "reachable": true, "stopped": true, "openPorts": ports,
+			"errors": []string{"the device stopped answering"}}
+	}
+	ok := func(a string) map[string]any {
+		return map[string]any{"target": a, "reachable": true, "openPorts": []int{80}}
+	}
+	fs := &fakeSidecar{overlay: "ok", found: []string{addr(1), addr(2), addr(3), addr(4), addr(5)}, results: map[string]any{
+		addr(1): quiet(addr(1), []int{}), addr(2): ok(addr(2)), // one alone does not end it
+		addr(3): quiet(addr(3), []int{}), addr(4): quiet(addr(4), []int{80}), addr(5): ok(addr(5)),
+	}}
+	srv := httptest.NewServer(fs.handler(t, "tok"))
+	defer srv.Close()
+	svc, st, ctx := testService(t, srv.URL, "tok")
+	rng, err := st.CreateNetScanRange(ctx, "r-"+uuid.NewString()[:6], fmt.Sprintf("10.88.%d.0/29", n), "", true, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DeleteNetScanRange(context.Background(), rng.ID) })
+	_, wait, err := svc.StartRange(ctx, rng, nil, "test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(); err == nil || !strings.Contains(err.Error(), "stopped early") {
+		t.Fatalf("range outcome = %v", err)
+	}
+	scans, err := st.ListNetScans(ctx, nil, &rng.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range scans {
+		got[s.Target] = s.Status
+	}
+	want := map[string]string{addr(1): models.NetScanFailed, addr(2): models.NetScanCompleted,
+		addr(3): models.NetScanFailed, addr(4): models.NetScanCompleted, addr(5): models.NetScanFailed}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("statuses = %v, want %v", got, want)
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if len(fs.targets) != 4 {
+		t.Fatalf("contacted %v; the last address should have been left alone", fs.targets)
+	}
+	if !fs.gentle[addr(2)] {
+		t.Fatal("an unknown address was not scanned gently")
 	}
 }

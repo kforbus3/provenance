@@ -10,16 +10,18 @@ import (
 
 // sidecarResult is the net-scanner's /scan response.
 type sidecarResult struct {
-	Target      string           `json:"target"`
-	Reachable   bool             `json:"reachable"`
-	Reason      string           `json:"reason"`
-	OpenPorts   []int            `json:"openPorts"`
-	Services    []sidecarService `json:"services"`
-	Findings    []sidecarFinding `json:"findings"`
-	Detections  []sidecarFinding `json:"detections"`
-	Templates   map[string]any   `json:"templates"`
-	Errors      []string         `json:"errors"`
-	DurationSec float64          `json:"durationSec"`
+	Target     string           `json:"target"`
+	Reachable  bool             `json:"reachable"`
+	Reason     string           `json:"reason"`
+	OpenPorts  []int            `json:"openPorts"`
+	Services   []sidecarService `json:"services"`
+	Findings   []sidecarFinding `json:"findings"`
+	Detections []sidecarFinding `json:"detections"`
+	Templates  map[string]any   `json:"templates"`
+	Errors     []string         `json:"errors"`
+	// Stopped: the device stopped answering during the scan, which was cut short.
+	Stopped     bool    `json:"stopped"`
+	DurationSec float64 `json:"durationSec"`
 }
 
 type sidecarService struct {
