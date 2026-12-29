@@ -617,6 +617,9 @@ services:
       NETSCAN_PORT_RATE: ${NETSCAN_PORT_RATE:-1000}
       # Requests per second nuclei sends to one address.
       NETSCAN_NUCLEI_RATE: ${NETSCAN_NUCLEI_RATE:-100}
+      # The same two for a range address that matches no managed host.
+      NETSCAN_GENTLE_PORT_RATE: ${NETSCAN_GENTLE_PORT_RATE:-100}
+      NETSCAN_GENTLE_NUCLEI_RATE: ${NETSCAN_GENTLE_NUCLEI_RATE:-50}
       # Ceiling on the rate a request may ask for (managed hosts ask for more).
       NETSCAN_NUCLEI_RATE_MAX: ${NETSCAN_NUCLEI_RATE_MAX:-500}
       # Addresses scanned at once.

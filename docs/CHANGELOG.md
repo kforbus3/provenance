@@ -5,6 +5,24 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.3.2 — 2026-12-29
+
+### Network scans no longer overload what they scan
+
+- **A scan stops when the device stops answering.** Every scanned address that answers ping is pinged throughout. If
+  half of the last ten pings are lost, the scan of it ends and says so. Two such devices in a row end a range scan, because
+  that means something they share, such as a router, is struggling.
+- **Unknown devices are scanned slowly, one at a time.** A range address that matches no managed host gets 100 port
+  checks and 50 requests a second (`NETSCAN_GENTLE_PORT_RATE`, `NETSCAN_GENTLE_NUCLEI_RATE`), so a range scan takes longer.
+- **Searching a range leaves empty addresses alone.** Each address is asked once whether anything is there. Before,
+  1,000 ports were tried on every one.
+- **One port that hangs service identification no longer fails the whole device** with "scan timed out". Its open
+  ports and other services are kept, and a warning names the port.
+
+Rebuild the `net-scanner` image along with the backend. No migration.
+
+---
+
 ## v2.3.1 — 2026-12-28
 
 - **Network ranges have a "Never scan" list.** Addresses or networks in it are not contacted at all, not even while

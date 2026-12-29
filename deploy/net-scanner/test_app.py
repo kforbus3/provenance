@@ -416,7 +416,7 @@ def test_overlay_not_configured(monkeypatch):
 def _scan_with(monkeypatch, tmp_path, alive_up, quick_open):
     calls = []
 
-    async def fake_run(args, timeout):
+    async def fake_run(args, timeout, watch=None):
         calls.append(args)
         out = ""
         if "-top-ports" in args and "100" in args and quick_open:
@@ -588,7 +588,7 @@ def test_nuclei_rate_is_clamped(monkeypatch):
 def test_killed_nuclei_pass_names_the_signal(monkeypatch, tmp_path):
     import subprocess as sp
 
-    async def fake_run(args, timeout):
+    async def fake_run(args, timeout, watch=None):
         if args[0] == "naabu":
             return sp.CompletedProcess(args, 0, b'{"ip":"10.0.0.9","port":3000,"protocol":"tcp"}', b"")
         if args[0] == "fingerprintx":
@@ -614,3 +614,142 @@ def test_pass_failure_keeps_stderr_or_falls_back_to_stdout():
     assert appmod.pass_failure(sp.CompletedProcess([], 1, b"", b"[FTL] boom")) == "nuclei exited 1: [FTL] boom"
     assert appmod.pass_failure(sp.CompletedProcess([], 2, b"partial json", b"")) == "nuclei exited 2: partial json"
     assert appmod.pass_failure(sp.CompletedProcess([], 1, b"", b"")) == "nuclei exited 1: no output"
+
+
+# --- a scan must not cost results, or the network ------------------------------------
+
+
+def _scan(monkeypatch, tmp_path, fake_run, watched=(), **body):
+    import asyncio
+    (tmp_path / "http").mkdir()
+    monkeypatch.setattr(appmod, "TEMPLATES_DIR", str(tmp_path))
+    monkeypatch.setattr(appmod, "_run", fake_run)
+    monkeypatch.setattr(appmod, "alive", lambda t, p, timeout=3.0: (True, "probe"))
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: a in watched)
+    return asyncio.run(appmod.scan_target({"target": "192.0.2.9", "tcpPorts": "full", **body}))
+
+
+NAABU_TWO = b'{"ip":"192.0.2.9","port":139}\n{"ip":"192.0.2.9","port":8080}'
+
+
+# One port that hangs fingerprintx used to fail the address with "scan timed out" and
+# discard the open ports already found.
+def test_hung_fingerprint_keeps_the_ports_and_the_other_services(monkeypatch, tmp_path):
+    import subprocess as sp
+
+    async def fake_run(args, timeout, watch=None):
+        if args[0] == "naabu":
+            return sp.CompletedProcess(args, 0, NAABU_TWO, b"")
+        if args[0] == "fingerprintx":
+            if "192.0.2.9:139" in open(args[-1]).read():
+                raise sp.TimeoutExpired(args, timeout)
+            return sp.CompletedProcess(args, 0, b'{"ip":"192.0.2.9","port":8080,"protocol":"http"}', b"")
+        return sp.CompletedProcess(args, 0, b"", b"")
+
+    res = _scan(monkeypatch, tmp_path, fake_run)
+    assert res["openPorts"] == [139, 8080]
+    assert {s["port"]: s["service"] for s in res["services"]} == {139: "", 8080: "http"}
+    assert [e for e in res["errors"] if "port 139:" in e], res["errors"]
+    assert not res["stopped"]
+
+
+def test_gentle_lowers_both_rates(monkeypatch, tmp_path):
+    import subprocess as sp
+    rates = {}
+
+    async def fake_run(args, timeout, watch=None):
+        for flag in ("-rate", "-rl"):
+            if flag in args:
+                rates[args[0]] = int(args[args.index(flag) + 1])
+        return sp.CompletedProcess(args, 0, NAABU_TWO if args[0] == "naabu" else b"", b"")
+
+    _scan(monkeypatch, tmp_path, fake_run, gentle=True)
+    assert rates == {"naabu": appmod.GENTLE_PORT_RATE, "nuclei": appmod.GENTLE_NUCLEI_RATE}
+
+
+@pytest.mark.parametrize("tool", ["naabu", "fingerprintx", "nuclei"])
+def test_scan_ends_when_the_device_stops_answering(monkeypatch, tmp_path, tool):
+    import subprocess as sp
+    ran = []
+
+    async def fake_run(args, timeout, watch=None):
+        ran.append(args[0])
+        assert watch is not None and watch.targets == ["192.0.2.9"]
+        if args[0] == tool:
+            raise appmod.TargetStopped(tool)
+        return sp.CompletedProcess(args, 0, NAABU_TWO if args[0] == "naabu" else
+                                   b'{"ip":"192.0.2.9","port":8080,"protocol":"http"}', b"")
+
+    monkeypatch.setattr(appmod.probes, "run_udp_probes", lambda t: pytest.fail("kept probing"))
+    res = _scan(monkeypatch, tmp_path, fake_run, watched=("192.0.2.9",), udp=True)
+    assert res["stopped"] and ran.count(tool) == 1 and ran[-1] == tool
+    assert res["openPorts"] == ([] if tool == "naabu" else [139, 8080])
+    assert "stopped answering" in res["errors"][-1]
+
+
+def test_run_watched_kills_the_tool_when_the_target_goes_quiet(monkeypatch):
+    import sys, time as t
+    monkeypatch.setattr(appmod, "WATCH_INTERVAL", 0.02)
+    up = [True] * 4 + [True, False, True]          # baseline, then mostly loss
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: up.pop(0) if up else False)
+    w = appmod.Watch(["192.0.2.9"])
+    t0 = t.monotonic()
+    with pytest.raises(appmod.TargetStopped):
+        appmod.run_watched([sys.executable, "-c", "import time; time.sleep(30)"], 30, w)
+    assert t.monotonic() - t0 < 10
+
+
+def test_run_watched_returns_output_and_still_times_out(monkeypatch):
+    import subprocess as sp, sys
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: True)
+    w = appmod.Watch(["192.0.2.9"])
+    r = appmod.run_watched([sys.executable, "-c", "print('hi'); raise SystemExit(3)"], 20, w)
+    assert (r.stdout.strip(), r.returncode) == (b"hi", 3)
+    with pytest.raises(sp.TimeoutExpired):
+        appmod.run_watched([sys.executable, "-c", "import time; time.sleep(30)"], 0.3, w)
+
+
+# A device whose firewall drops ping is not an outage, and a little loss is normal.
+def test_watch_ignores_what_never_answered_and_tolerates_loss(monkeypatch):
+    for never in (False, None):
+        monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: never)
+        w = appmod.Watch(["192.0.2.9"])
+        assert w.targets == [] and not any(w.tripped() for _ in range(20))
+    n = iter(range(10_000))
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: next(n) % 4 != 3)   # 25% loss
+    w = appmod.Watch(["192.0.2.9"])
+    assert w.targets and not any(w.tripped() for _ in range(40))
+
+
+def test_discovery_leaves_empty_addresses_alone(monkeypatch):
+    import asyncio, subprocess as sp
+    states = {"192.0.2.1": "live", "192.0.2.2": "silent"}
+    monkeypatch.setattr(appmod, "presence", lambda a: states.get(a, "empty"))
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: True)
+    asked = {}
+
+    async def fake_run(args, timeout, watch=None):
+        asked[args[args.index("-top-ports") + 1]] = args[args.index("-host") + 1]
+        assert int(args[args.index("-rate") + 1]) == appmod.GENTLE_PORT_RATE
+        assert watch.targets == ["192.0.2.1"]
+        return sp.CompletedProcess(args, 0, b'{"ip":"192.0.2.1","port":80}', b"")
+
+    monkeypatch.setattr(appmod, "_run", fake_run)
+    assert asyncio.run(appmod.discover_range(["192.0.2.0/28"])) == ["192.0.2.1"]
+    assert asked == {"1000": "192.0.2.1", "100": "192.0.2.2"}
+
+
+def test_presence(monkeypatch):
+    import errno
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: False)
+
+    def connect(exc):
+        def f(addr, timeout=None):
+            raise exc
+        return f
+    for exc, want in ((ConnectionRefusedError(), "live"), (TimeoutError(), "silent"),
+                      (OSError(errno.EHOSTUNREACH, "x"), "empty")):
+        monkeypatch.setattr(appmod.socket, "create_connection", connect(exc))
+        assert appmod.presence("192.0.2.9") == want
+    monkeypatch.setattr(appmod, "ping", lambda a, timeout=3.0: True)
+    assert appmod.presence("192.0.2.9") == "live"

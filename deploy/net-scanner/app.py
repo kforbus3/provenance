@@ -29,6 +29,7 @@ exposure and configuration; it never tries to log in to anything.
 """
 
 import asyncio
+import errno
 import hmac
 import io
 import ipaddress
@@ -39,6 +40,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -78,6 +80,11 @@ NUCLEI_RATE = int(os.environ.get("NETSCAN_NUCLEI_RATE", "100"))
 # A caller may ask for a higher rate for an address it knows can take it -- a managed
 # server rather than a printer -- but never above this.
 NUCLEI_RATE_MAX = int(os.environ.get("NETSCAN_NUCLEI_RATE_MAX", "500"))
+# The rates for an address nobody has vouched for: one found in a range, which may be
+# a door lock on a battery or a camera behind a small router. The caller asks for them
+# with "gentle". A full sweep takes about 11 minutes at 100 a second.
+GENTLE_PORT_RATE = int(os.environ.get("NETSCAN_GENTLE_PORT_RATE", "100"))
+GENTLE_NUCLEI_RATE = int(os.environ.get("NETSCAN_GENTLE_NUCLEI_RATE", "50"))
 # Addresses scanned at once. Each scan is a port sweep plus several nuclei passes.
 CONCURRENCY = int(os.environ.get("NETSCAN_CONCURRENCY", "2"))
 # Wall-clock cap for one address, end to end, and for a range's discovery sweep.
@@ -97,6 +104,19 @@ REQUIRE_OVERLAY = os.environ.get("NETSCAN_REQUIRE_OVERLAY", "") == "1"
 USER_AGENT = os.environ.get("NETSCAN_USER_AGENT", "Provenance-NetScan/1")
 # Largest range /discover accepts. A /22 is 1024 addresses.
 MAX_RANGE_ADDRESSES = int(os.environ.get("NETSCAN_MAX_RANGE_ADDRESSES", "1024"))
+
+# While a tool runs, the target is pinged every WATCH_INTERVAL seconds. When
+# WATCH_LOST of the last WATCH_WINDOW pings got no answer within WATCH_TIMEOUT, the
+# tool is stopped: a scan must not keep pushing at something it has knocked over. A
+# window rather than a run of misses, because an overloaded router drops most packets,
+# not all of them. The timeout is long because a sleeping Wi-Fi device answers late.
+WATCH_INTERVAL = 2.0
+WATCH_TIMEOUT = 3.0
+WATCH_WINDOW = 10
+WATCH_LOST = 5
+# Service identification: one try for all of an address's ports, then one per port.
+FINGERPRINT_TIMEOUT = 120
+FINGERPRINT_PORT_TIMEOUT = 30
 
 _scan_sem = asyncio.Semaphore(max(1, CONCURRENCY))
 _templates_lock = threading.Lock()
@@ -300,21 +320,21 @@ def update_failure(proc: subprocess.CompletedProcess, staging: str) -> str:
     return "template update failed"
 
 
-def quick_cmd(target: str, rate: int = PORT_RATE) -> list[str]:
+def quick_cmd(targets: str, rate: int = PORT_RATE) -> list[str]:
     """The 100 most common ports, briefly: is anything there at all?"""
     return [
-        "naabu", "-host", target, "-top-ports", "100", "-s", "c", "-Pn",
+        "naabu", "-host", targets, "-top-ports", "100", "-s", "c", "-Pn",
         "-rate", str(rate), "-c", "25", "-retries", "1", "-timeout", "800",
         "-json", "-silent", "-no-color", "-duc",
     ]
 
 
-def discover_cmd(hosts: list[str], rate: int = PORT_RATE) -> list[str]:
-    # A range is found with the common ports, then each live address gets the full
-    # sweep through /scan. 65535 ports times 1024 addresses would take most of a day.
+def discover_cmd(hosts: list[str], rate: int = GENTLE_PORT_RATE) -> list[str]:
+    # Only for addresses known to answer; see discover_range. Each one with an open
+    # port then gets the full sweep through /scan.
     return [
         "naabu", "-host", ",".join(hosts), "-top-ports", "1000", "-s", "c", "-Pn",
-        "-rate", str(rate), "-c", "50", "-retries", "1", "-timeout", "800",
+        "-rate", str(rate), "-c", "25", "-retries", "1", "-timeout", "800",
         "-json", "-silent", "-no-color", "-duc",
     ]
 
@@ -703,9 +723,173 @@ def _swap_in(new_root: str, version: str, source: str) -> None:
 # --- execution ---------------------------------------------------------------------
 
 
-async def _run(args: list[str], timeout: float) -> subprocess.CompletedProcess:
+class TargetStopped(Exception):
+    """The target stopped answering while a tool was running against it."""
+
+
+def ping(addr: str, timeout: float = WATCH_TIMEOUT) -> bool | None:
+    """One ICMP echo over an unprivileged datagram socket (no NET_RAW).
+
+    None when this system does not allow it, which is not the same as no answer."""
+    v6 = ipaddress.ip_address(addr).version == 6
+    fam, proto, kind = ((socket.AF_INET6, socket.IPPROTO_ICMPV6, 128) if v6
+                        else (socket.AF_INET, socket.IPPROTO_ICMP, 8))
+    try:
+        s = socket.socket(fam, socket.SOCK_DGRAM, proto)
+    except OSError:
+        return None
+    # The kernel fills in the identifier and checksum, and hands back only replies
+    # to this socket.
+    with s:
+        s.settimeout(timeout)
+        try:
+            s.sendto(struct.pack("!BBHHH", kind, 0, 0, 0, 1) + b"provenance", (addr, 0))
+            s.recvfrom(1024)
+            return True
+        except OSError:
+            return False
+
+
+class Watch:
+    """Whether the targets still answer, judged against how they answered before.
+
+    Targets that do not answer ping reliably to begin with are not watched: a
+    firewall that drops ICMP is not an outage."""
+
+    def __init__(self, targets: list[str]):
+        self.targets = [t for t in targets if sum(ping(t) is True for _ in range(4)) >= 3]
+        self.recent: list[bool] = []
+
+    def tripped(self) -> bool:
+        if not self.targets:
+            return False
+        ok = sum(ping(t) is not False for t in self.targets)
+        self.recent = (self.recent + [ok * 2 >= len(self.targets)])[-WATCH_WINDOW:]
+        return self.recent.count(False) >= WATCH_LOST
+
+
+def run_watched(args: list[str], timeout: float, watch: Watch) -> subprocess.CompletedProcess:
+    """subprocess.run, stopping the tool when the watched target stops answering."""
+    end = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(args, stdout=out, stderr=err)
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                try:
+                    proc.wait(min(WATCH_INTERVAL, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    if watch.tripped():
+                        raise TargetStopped(args[0]) from None
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        out.seek(0)
+        err.seek(0)
+        return subprocess.CompletedProcess(args, proc.returncode, out.read(), err.read())
+
+
+async def _run(args: list[str], timeout: float, watch: Watch | None = None) -> subprocess.CompletedProcess:
+    if watch is not None and watch.targets:
+        return await asyncio.to_thread(run_watched, args, max(5, timeout), watch)
     return await asyncio.to_thread(
         subprocess.run, args, capture_output=True, timeout=max(5, timeout))
+
+
+async def fingerprint(target: str, open_ports: list[int], tmp: str, deadline: float,
+                      watch: Watch | None) -> tuple[dict[int, dict], list[int]]:
+    """Identify the service on each open port: (services, ports that never finished).
+
+    fingerprintx can hang on a single port, and prints nothing for the others when it
+    is stopped. That used to fail the whole address and discard its open ports."""
+    async def one(ports: list[int], limit: float) -> dict[int, dict]:
+        lst = os.path.join(tmp, "ports.txt")
+        with open(lst, "w") as f:
+            f.write("\n".join(hostport(target, p) for p in ports))
+        fx = await _run(fingerprintx_cmd(lst), min(_remaining(deadline), limit), watch)
+        return parse_fingerprintx(fx.stdout.decode(errors="replace"))
+
+    try:
+        return await one(open_ports, FINGERPRINT_TIMEOUT), []
+    except subprocess.TimeoutExpired:
+        if len(open_ports) == 1:
+            return {}, open_ports
+    services: dict[int, dict] = {}
+    hung = []
+    for p in open_ports:
+        if _remaining(deadline) < 10:
+            hung.append(p)
+            continue
+        try:
+            services.update(await one([p], FINGERPRINT_PORT_TIMEOUT))
+        except subprocess.TimeoutExpired:
+            hung.append(p)
+    return services, hung
+
+
+# Ports a live device is likely to accept or refuse a connection on.
+LIVE_PORTS = [22, 80, 443, 445, 8080]
+
+
+def presence(addr: str) -> str:
+    """What is at the address: 'live', 'empty' or 'silent'.
+
+    live    an echo reply, or a TCP connection accepted or refused
+    empty   the network itself reports no such host (nothing answered for the address
+            on the local segment, or its router said so)
+    silent  neither: something may be there, dropping what it does not expect"""
+    if ping(addr, 1.5) is True:
+        return "live"
+    unreachable = 0
+    for p in LIVE_PORTS:
+        try:
+            # Long enough for the kernel to give up finding the address (about 3 s).
+            with socket.create_connection((addr, p), timeout=3.5 if p in LIVE_PORTS[:2] else 1.0):
+                return "live"
+        except (ConnectionRefusedError, ConnectionResetError):
+            return "live"
+        except OSError as e:
+            unreachable += e.errno in (errno.EHOSTUNREACH, errno.EHOSTDOWN)
+        if unreachable == 2:
+            return "empty"
+    return "silent"
+
+
+async def discover_range(hosts: list[str]) -> list[str]:
+    """Addresses in hosts (networks or addresses) with a common port open.
+
+    Most of a range is empty, and each probe of an empty address makes the network
+    broadcast a search for it, which wakes every sleeping device on the Wi-Fi. So each
+    address is asked first whether anything is there, and an empty one is left alone.
+    What answers is checked on the 1000 most common ports; what is silent, on the 100
+    most common, because a device that ignores strangers can still serve one."""
+    addrs = []
+    for h in hosts:
+        net = ipaddress.ip_network(h, strict=False)
+        addrs += [str(a) for a in (net.hosts() if net.num_addresses > 2 else net)]
+    gate = asyncio.Semaphore(8)
+
+    async def ask(a: str) -> str:
+        async with gate:
+            return await asyncio.to_thread(presence, a)
+
+    up = await asyncio.gather(*(ask(a) for a in addrs))
+    live = [a for a, state in zip(addrs, up) if state == "live"]
+    silent = [a for a, state in zip(addrs, up) if state == "silent"]
+    # A few of the live ones stand for the network: if most of them go quiet, the scan
+    # is hurting something they share.
+    watch = await asyncio.to_thread(Watch, live[:: max(1, len(live) // 5)][:5])
+    deadline = time.monotonic() + SCAN_TIMEOUT
+    found: set[str] = set()
+    for cmd, group in ((discover_cmd, live), (lambda g: quick_cmd(",".join(g), GENTLE_PORT_RATE), silent)):
+        if group:
+            out = await _run(cmd(group), _remaining(deadline), watch)
+            found.update(parse_discover(out.stdout.decode(errors="replace")))
+    return sorted(found, key=lambda a: ipaddress.ip_address(a))
 
 
 def _remaining(deadline: float) -> float:
@@ -762,7 +946,9 @@ async def scan_target(body: dict) -> dict:
     target = validate_target(body.get("target", ""))
     ports = port_spec(body.get("tcpPorts", "full"))
     want_udp = bool(body.get("udp"))
-    rate = nuclei_rate(body.get("nucleiRate"))
+    gentle = bool(body.get("gentle"))
+    rate = nuclei_rate(body.get("nucleiRate") or (GENTLE_NUCLEI_RATE if gentle else None))
+    port_rate = GENTLE_PORT_RATE if gentle else PORT_RATE
     probe_ports = [p for p in (body.get("aliveProbePorts") or [22, 80, 443, 3389, 5985, 5986])
                    if isinstance(p, int) and 1 <= p <= 65535][:10]
     if not templates_present():
@@ -797,16 +983,29 @@ async def scan_target(body: dict) -> dict:
                 }
         phases["liveness"] = round(time.monotonic() - t0, 1)
 
-        t0 = time.monotonic()
-        nb = await _run(naabu_cmd(target, ports), _remaining(deadline))
-        open_ports = parse_naabu(nb.stdout.decode(errors="replace"))
-        phases["ports"] = round(time.monotonic() - t0, 1)
-
         result = {
-            "target": target, "reachable": True, "reason": "",
-            "openPorts": open_ports, "services": [], "findings": [], "detections": [],
+            "target": target, "reachable": True, "reason": "", "stopped": False,
+            "openPorts": [], "services": [], "findings": [], "detections": [],
             "templates": read_templates_meta(), "errors": [], "phases": phases,
         }
+
+        def stopped(during: str) -> None:
+            result["stopped"] = True
+            result["errors"].append(f"stopped during {during}: the device stopped answering while it was "
+                                    "being scanned, so the rest of the scan was skipped")
+
+        watch = await asyncio.to_thread(Watch, [target])
+        t0 = time.monotonic()
+        try:
+            nb = await _run(naabu_cmd(target, ports, port_rate), _remaining(deadline), watch)
+        except TargetStopped:
+            stopped("the port sweep")
+            result["durationSec"] = round(time.monotonic() - started, 1)
+            return result
+        open_ports = parse_naabu(nb.stdout.decode(errors="replace"))
+        phases["ports"] = round(time.monotonic() - t0, 1)
+        result["openPorts"] = open_ports
+
         if not open_ports:
             up, why = await asyncio.to_thread(alive, target, probe_ports)
             result["reachable"], result["reason"] = up, why
@@ -816,26 +1015,28 @@ async def scan_target(body: dict) -> dict:
 
         services: dict[int, dict] = {}
         if open_ports:
-            lst = os.path.join(tmp, "ports.txt")
-            with open(lst, "w") as f:
-                f.write("\n".join(hostport(target, p) for p in open_ports))
             t0 = time.monotonic()
-            fx = await _run(fingerprintx_cmd(lst), min(_remaining(deadline), 300))
+            try:
+                services, hung = await fingerprint(target, open_ports, tmp, deadline, watch)
+                if hung:
+                    result["errors"].append("could not identify the service on port "
+                                            f"{', '.join(map(str, hung))}: the check did not finish")
+            except TargetStopped:
+                stopped("service identification")
             phases["fingerprint"] = round(time.monotonic() - t0, 1)
-            services = parse_fingerprintx(fx.stdout.decode(errors="replace"))
             for p in open_ports:
                 services.setdefault(p, {"port": p, "proto": "tcp", "service": "", "product": "",
                                         "version": "", "tls": False, "cpes": []})
 
         excluded = credential_templates()
         passes: list[tuple[str, list[str], list[str] | None]] = []
-        if open_ports:
+        if open_ports and not result["stopped"]:
             passes += network_plan(target, services)
             urls = http_targets(target, services)
             if urls:
                 passes.append(("http-tech", urls, None))
                 passes.append(("http-generic", urls, None))
-        if want_udp:
+        if want_udp and not result["stopped"]:
             passes.append(("udp", [target], None))
 
         findings, detections = [], []
@@ -850,10 +1051,13 @@ async def scan_target(body: dict) -> dict:
             t0 = time.monotonic()
             try:
                 nu = await _run(nuclei_cmd(lst, TEMPLATES_DIR, mode, excluded, rate=rate, tags=tags),
-                                _remaining(deadline))
+                                _remaining(deadline), watch)
                 phases[label] = round(time.monotonic() - t0, 1)
             except subprocess.TimeoutExpired:
                 result["errors"].append(f"{label} pass timed out")
+                break
+            except TargetStopped:
+                stopped(f"the {label} pass")
                 break
             f_, d_ = parse_nuclei(nu.stdout.decode(errors="replace"))
             findings += f_
@@ -861,7 +1065,7 @@ async def scan_target(body: dict) -> dict:
             if nu.returncode != 0 and not f_ and not d_:
                 result["errors"].append(f"{label} pass: " + pass_failure(nu))
 
-        if want_udp:
+        if want_udp and not result["stopped"]:
             t0 = time.monotonic()
             for f_ in await asyncio.to_thread(probes.run_udp_probes, target):
                 findings.append(f_)
@@ -985,10 +1189,13 @@ async def discover(request: Request):
         return JSONResponse({"cidr": str(net), "addresses": []})
     async with _scan_sem:
         try:
-            out = await _run(discover_cmd(hosts), SCAN_TIMEOUT)
+            addresses = await discover_range(hosts)
         except subprocess.TimeoutExpired:
             return JSONResponse({"error": "discovery timed out"}, status_code=504)
-    return JSONResponse({"cidr": str(net), "addresses": parse_discover(out.stdout.decode(errors="replace"))})
+        except TargetStopped:
+            return JSONResponse({"error": "discovery stopped: devices on this network stopped answering "
+                                          "while it was being searched"}, status_code=503)
+    return JSONResponse({"cidr": str(net), "addresses": addresses})
 
 
 @app.get("/templates/status")
