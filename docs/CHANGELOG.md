@@ -5,6 +5,21 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.3.3 — 2026-12-31
+
+### The playbook runner no longer leaks zombie processes
+
+- **A playbook run is now stopped and reaped completely.** Closing a run's output in the browser mid-stream used to
+  leave the run going with nobody reading it, and a zombie process behind it when the run finished; the production
+  runner container had accumulated more than 500 of them. A run that dies mid-stream is killed and reaped the same
+  way, and a run that times out no longer leaves its ssh connections orphaned.
+- **The runner container now runs an init (tini).** Anything still orphaned is reaped by the container's PID 1
+  instead of piling up for the life of the container.
+
+Rebuild the `ansible-runner` image. No migration.
+
+---
+
 ## v2.3.2 — 2026-12-29
 
 ### Network scans no longer overload what they scan
