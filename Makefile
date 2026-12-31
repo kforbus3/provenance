@@ -416,9 +416,9 @@ scanner-test: ## Run grype-scanner sidecar unit tests (parsing only; no grype/DB
 	  sh -c "pip install -q pytest fastapi && python -m pytest -q"
 
 .PHONY: ansible-runner-test
-ansible-runner-test: ## Run the playbook runner's unit tests (its ssh_config follows the post-quantum mode)
+ansible-runner-test: ## Run the playbook runner's unit tests (ssh_config PQ mode + subprocess reaping)
 	docker run --rm -v $(PWD)/deploy/ansible-runner:/src -w /src python:3.13-alpine \
-	  sh -c "pip install -q pydantic fastapi >/dev/null 2>&1 && python test_pqc.py"
+	  sh -c "pip install -q pydantic fastapi >/dev/null 2>&1 && python test_pqc.py && python test_reaping.py"
 
 .PHONY: netscan-test
 netscan-test: ## Run net-scanner sidecar unit tests (parsers + safety policy; no tools or templates needed)
