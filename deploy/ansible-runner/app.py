@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 from typing import List
@@ -398,6 +399,50 @@ def _open_api_tunnels(req: RunRequest, ssh_config_path: str):
     return procs, notices
 
 
+def _signal_run_group(proc, sig):
+    # The run is spawned with start_new_session=True, so its process group id IS
+    # the child's pid: one signal here reaches ansible-playbook AND every ssh
+    # fork it leaves behind, instead of only the direct child.
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass  # the group is already gone
+
+
+def _stop_run(proc, grace_s: float = 5.0):
+    """Stop a still-running playbook run -- whole group, so its ssh children die
+    with it -- and reap the direct child so it cannot linger as a zombie."""
+    _signal_run_group(proc, signal.SIGTERM)
+    try:
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        _signal_run_group(proc, signal.SIGKILL)
+        try:
+            proc.wait(timeout=grace_s)
+        except subprocess.TimeoutExpired:
+            log.warning("run process %s ignored SIGKILL; leaving it to the init reaper", proc.pid)
+            return
+    # Whatever is still in the group ignored SIGTERM (an ssh stuck in an
+    # uninterruptible wait): sweep it too. It was never our direct child -- its
+    # parent (ansible-playbook) is gone -- so the container's init reaps it.
+    _signal_run_group(proc, signal.SIGKILL)
+
+
+def _terminate_and_reap(proc, grace_s: float = 5.0):
+    """Stop a helper process (an api-tunnel ssh forward) and reap it whatever
+    its state: an exited-but-unwaited child is a zombie just the same."""
+    if proc.poll() is None:
+        proc.terminate()
+    try:
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=grace_s)
+        except subprocess.TimeoutExpired:
+            log.warning("tunnel process %s ignored SIGKILL", proc.pid)
+
+
 def _stream_run(req: RunRequest):
     if not req.hosts:
         yield _ndjson({"done": True, "rc": 1, "error": "no target hosts"})
@@ -507,6 +552,11 @@ def _stream_run(req: RunRequest):
         proc = subprocess.Popen(
             argv, cwd=workdir, env=env, text=True, bufsize=1,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            # Own session/process group: ansible-playbook's ssh forks share it,
+            # so cleanup can stop the WHOLE run with one killpg -- and a
+            # timed-out or disconnected run cannot leave ssh processes
+            # orphaned onto the container's PID 1, which never reaps them.
+            start_new_session=True,
         )
         for line in iter(proc.stdout.readline, ""):
             yield _ndjson({"line": line.rstrip("\n")})
@@ -515,13 +565,24 @@ def _stream_run(req: RunRequest):
         msg = f"run timed out after {timeout}s" if rc == 124 else ""
         yield _ndjson({"done": True, "rc": rc, "error": msg})
     except Exception as exc:  # noqa: BLE001 — report any failure to the caller
-        if proc and proc.poll() is None:
-            proc.kill()
         yield _ndjson({"done": True, "rc": 1, "error": f"runner error: {exc}"})
     finally:
+        # One cleanup path for every way the stream can end -- normal
+        # completion, an error, or the client going away (GeneratorExit skips
+        # `except Exception`). A child the runner does not wait() for stays a
+        # zombie for the life of the container (CPython does not reap it on
+        # GC), and a run left going after its stream is gone keeps working --
+        # and forking ssh -- with nobody reading it.
+        if proc is not None:
+            if proc.poll() is None:
+                _stop_run(proc)
+            elif proc.returncode == 124:
+                # `timeout` fired: ansible-playbook is gone, but its ssh
+                # children can be orphaned in the group and still running.
+                # Sweep them; the init reaps whatever is left of them.
+                _signal_run_group(proc, signal.SIGKILL)
         for tp in tunnels:
-            if tp.poll() is None:
-                tp.terminate()
+            _terminate_and_reap(tp)
         shutil.rmtree(workdir, ignore_errors=True)
 
 
