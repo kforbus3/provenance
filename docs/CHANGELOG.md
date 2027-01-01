@@ -5,6 +5,28 @@ schema migrations apply automatically on startup; deploy notes call out anything
 
 ---
 
+## v2.3.4 — 2027-01-01
+
+### A reference TLS terminator for post-quantum front doors
+
+- **`deploy/tls-terminator/` ships a ready-to-use nginx terminator configuration.** One file to
+  drop into `/etc/nginx/conf.d/` with the placeholders marked: certificate and key, listen
+  address, frontend upstream. It terminates TLS 1.2/1.3, forwards to the frontend container,
+  passes WebSocket upgrades through (terminal, SFTP, RDP, live events), sets the forwarding
+  headers Provenance needs, and sizes uploads to match `PROV_MAX_UPLOAD_BYTES`.
+- **Post-quantum by default where the stack allows it.** An nginx build linked against
+  OpenSSL 3.5 or later (Debian 13's package, for example) offers the X25519MLKEM768
+  (ML-KEM-768) hybrid key exchange without any configuration; the README includes the
+  client-side check that proves it. A terminator *compiled* against an older OpenSSL
+  (stunnel 5.74's Debian package, for example) negotiates classical key exchange even when
+  the host's system library is new — the README explains how to tell the difference.
+- The deployment docs (`internet-exposure.md`, `post-quantum.md`) now point at the bundled
+  configuration.
+
+No code changes. No migrations. No image rebuilds.
+
+---
+
 ## v2.3.3 — 2026-12-31
 
 ### The playbook runner no longer leaks zombie processes
