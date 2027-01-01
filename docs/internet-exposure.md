@@ -150,6 +150,12 @@ cert via the `tls <cert> <key>` directive), **nginx** (`ssl_certificate` /
   notes); and
 - match **`PROV_PUBLIC_URL`** to the external `https://…` hostname the cert covers.
 
+A ready-to-use nginx configuration is bundled at
+[deploy/tls-terminator](../deploy/tls-terminator) — TLS 1.2/1.3 with WebSocket
+upgrades and the forwarding headers above, on an nginx linked against OpenSSL
+3.5+ that offers the ML-KEM-768 hybrid key exchange by default (see
+[post-quantum.md](./post-quantum.md)).
+
 ## Defense-in-depth in front of NPM
 
 - **Cloudflare (recommended):** proxy the DNS record and enable WAF, Bot Fight

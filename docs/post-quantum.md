@@ -54,7 +54,11 @@ travelled over a classical session.
 which already offers `X25519MLKEM768` first. It is not forced: those servers are not
 Provenance's to configure. The browser → Provenance connection is TLS on whatever
 terminates it in front of Provenance (nginx with OpenSSL 3.5, Caddy 2.10+ and current
-Cloudflare all offer `X25519MLKEM768` by default).
+Cloudflare all offer `X25519MLKEM768` by default). A reference nginx
+terminator configuration ships in [deploy/tls-terminator](../deploy/tls-terminator),
+including the client-side check that proves the hybrid was negotiated — a
+terminator *compiled* against an older OpenSSL negotiates classical key
+exchange even when the host's system library is new.
 
 ## Provenance's mode and a host's policy
 
